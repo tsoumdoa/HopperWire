@@ -9,7 +9,7 @@
   </PropertyGroup>
   
   <PropertyGroup>
-    <Version>0.7.1</Version>
+    <Version>0.7.2</Version>
     <Title>HopperWire</Title>
     <Company>AEC Tooling</Company>
     <Description>Description of HopperWire</Description>
