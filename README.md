@@ -50,7 +50,9 @@ Auto Update checks the layout after a save. If that check changes wire displays 
 
 ## Build
 
-Run `dotnet restore` and `dotnet build HopperWire.csproj`. Run the layout rule checks with `dotnet run --project tests/WireLayoutRules.Tests.csproj`. The plugin targets `net48`, `net7.0`, and `net7.0-windows` and produces a `.gha` for each framework. The project references the Grasshopper 8 NuGet package, so test the resulting plugin in the matching Rhino/Grasshopper environment before distributing it.
+Run `pwsh -File scripts/Check.ps1` to build the Release solution and run the wire geometry, layout, and display-state checks. The checks use .NET 8 and run without launching Rhino.
+
+The plugin targets `net48`, `net7.0`, and `net7.0-windows` and produces a `.gha` for each framework. The project references the Grasshopper 8 NuGet package, so test the resulting plugin in the matching Rhino/Grasshopper environment before distributing it.
 
 ## Package
 
