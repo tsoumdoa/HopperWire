@@ -22,8 +22,7 @@ namespace HopperWire
                         wire.Horizontalness == other.Horizontalness) continue;
                     var first = (wire.SourceId, wire.TargetId);
                     var second = (other.SourceId, other.TargetId);
-                    var pair = first.Item1.CompareTo(second.Item1) < 0 ||
-                        (first.Item1 == second.Item1 && first.Item2.CompareTo(second.Item2) < 0)
+                    var pair = wire.SourceId.CompareTo(other.SourceId) < 0
                         ? (first, second) : (second, first);
                     if (!checkedPairs.Add(pair)) continue;
                     var vertical = wire.Horizontalness > other.Horizontalness ? wire : other;
