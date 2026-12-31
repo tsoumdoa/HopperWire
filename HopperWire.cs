@@ -135,7 +135,7 @@ namespace HopperWire
         public override bool Write(GH_IWriter writer)
         {
             // Only schedules a check. Autosave, copying, undo and snapshots call this too.
-            if (_autoUpdate && !Locked && _followUp?.ObserveWrite(writer.ArchiveLocation) == true)
+            if (_autoUpdate && !Locked && _followUp?.ObserveWrite(writer) == true)
                 Rhino.RhinoApp.Idle += OnIdle; // Rhino ignores a handler that is already subscribed.
             _displayState.Write(writer);
             return base.Write(writer);

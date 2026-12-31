@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
+using System.Linq;
 using GH_IO;
 using GH_IO.Serialization;
 
@@ -34,6 +36,7 @@ namespace HopperWire
         {
             public (long WriteTicks, long Length)? Before, Written, AtLastEdit;
             public List<(Guid Id, PointF Pivot)> Layout;
+            public Func<bool> MatchesFile;
         }
 
         private readonly ISaveHost _host;
@@ -45,10 +48,29 @@ namespace HopperWire
         // Every save serializes the document, even an unmodified one. Snapshots, copies and undo do too,
         // but have no target file. This only notes the target; Run checks that it is the document's own
         // file and was really written. Returns true when Run should be scheduled.
-        public bool ObserveWrite(string target)
+        public bool ObserveWrite(GH_IWriter writer)
+        {
+            string path = writer.ArchiveLocation;
+            var archive = (writer as GH_Chunk)?.Archive;
+            return ObserveWrite(path, () => MatchesFile(path, archive));
+        }
+
+        // Grasshopper finishes populating the same archive after writing this component.
+        // Compare that tree, without re-running any components or deserializing a replacement.
+        private static bool MatchesFile(string path, GH_Archive archive)
+        {
+            if (archive == null) return false;
+            string extension = Path.GetExtension(path);
+            if (extension.Equals(".ghx", StringComparison.OrdinalIgnoreCase))
+                return archive.Serialize_Xml() == File.ReadAllText(path);
+            return extension.Equals(".gh", StringComparison.OrdinalIgnoreCase) &&
+                archive.Serialize_Binary().SequenceEqual(File.ReadAllBytes(path));
+        }
+
+        internal bool ObserveWrite(string target, Func<bool> matchesFile)
         {
             if (_saving || string.IsNullOrEmpty(target)) return false;
-            _pending[target] = new PendingWrite { Before = _host.Stamp(target), Layout = _host.Layout };
+            _pending[target] = new PendingWrite { Before = _host.Stamp(target), Layout = _host.Layout, MatchesFile = matchesFile };
             return true;
         }
 
@@ -58,7 +80,11 @@ namespace HopperWire
             var write = Current;
             if (write == null || write.Written != null) return;
             var stamp = _host.Stamp(_host.FilePath);
-            if (stamp != write.Before) write.Written = stamp;
+            if (stamp != null && stamp != write.Before)
+            {
+                write.Written = stamp;
+                write.MatchesFile = null; // Release the host archive as soon as we have its stamp.
+            }
         }
 
         // Some undo and redo actions change the document without marking it as modified.
@@ -99,6 +125,10 @@ namespace HopperWire
                 if (InAgentTransaction || !_host.IsModified || write.AtLastEdit == saved || Moved(write.Layout, _host.Layout) ||
                     _host.FilePath != path || _host.Stamp(path) != saved)
                     throw new InvalidOperationException("The document or its file changed during the update.");
+                // An already-clean document raises no ModifiedChanged event. Its first observed
+                // stamp could belong to a replacement. Only pay for verification on a real rewrite.
+                if (write.Written == null && (!write.MatchesFile() || _host.Stamp(path) != saved))
+                    throw new InvalidOperationException("The file no longer matches the saved document. Check the file before saving again.");
                 _host.Save();
                 return FollowUpResult.Saved;
             }

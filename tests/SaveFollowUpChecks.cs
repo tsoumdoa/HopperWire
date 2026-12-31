@@ -45,11 +45,12 @@ internal static class SaveFollowUpChecks
         // A drag in progress and HopperCode's moveComponent raise no event at all.
         public void MoveSilently() => _layout++;
         // Copying, undo and HopperCode snapshots serialize without a target file.
-        public void Snapshot() => FollowUp.ObserveWrite(null);
+        public void Snapshot() => FollowUp.ObserveWrite(null, () => false);
         // Autosave and backups write other files; a save writes the document's own.
         public void WriteTo(string path)
         {
-            FollowUp.ObserveWrite(path);
+            long written = _files.GetValueOrDefault(path) + 1;
+            FollowUp.ObserveWrite(path, () => _files[path] == written);
             if (SaveFails) throw new InvalidOperationException("Save cancelled");
             Touch(path);
         }
@@ -111,7 +112,7 @@ internal static class SaveFollowUpChecks
             "A snapshot, copy or undo is not a save, even if the file changes elsewhere");
         doc.WriteTo("autosave.gh");
         check(doc.FollowUp.Run() == FollowUpResult.None && doc.Passes == 0 && doc.Writes == 0, "Autosave and backups are not saves");
-        doc.FollowUp.ObserveWrite(doc.Path);
+        doc.FollowUp.ObserveWrite(doc.Path, () => false);
         check(doc.FollowUp.Run() == FollowUpResult.None && doc.Passes == 0, "A save that never wrote its file is not followed up");
         doc.WriteTo("autosave.gh");
         doc.Save();
@@ -201,6 +202,42 @@ internal static class SaveFollowUpChecks
         doc.Move();
         doc.Save();
         check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Clean, "The next save is followed up again");
+
+        doc = new FakeDocument();
+        doc.Format();
+        doc.Save();
+        doc.Touch(doc.Path);
+        check(Refused(doc) && doc.Writes == 1 && doc.IsModified,
+            "A replacement before idle is left alone even if saving a clean document raised no change event");
+
+        foreach (string extension in new[] { ".gh", ".ghx" })
+        {
+            var file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid() + extension);
+            try
+            {
+                foreach (bool replace in new[] { false, true })
+                {
+                    doc = new FakeDocument { Path = file };
+                    doc.Format();
+                    var archive = new GH_Archive { Path = file };
+                    var root = archive.CreateTopLevelNode("Definition");
+                    doc.FollowUp.ObserveWrite(root.CreateChunk("Container"));
+                    root.SetString("AfterWire", "original");
+                    if (extension == ".gh") System.IO.File.WriteAllBytes(file, archive.Serialize_Binary());
+                    else System.IO.File.WriteAllText(file, archive.Serialize_Xml());
+                    doc.Touch(file);
+                    if (replace)
+                    {
+                        System.IO.File.WriteAllText(file, "replacement");
+                        check(Refused(doc) && doc.Writes == 0 && doc.IsModified,
+                            extension + " replacement prevents a second save");
+                    }
+                    else check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Clean,
+                        extension + " clean save uses the completed archive");
+                }
+            }
+            finally { System.IO.File.Delete(file); }
+        }
 
         // On a case-sensitive disk these are two files.
         doc = new FakeDocument();
