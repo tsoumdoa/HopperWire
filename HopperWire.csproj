@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <!-- Retain Rhino 8's .NET and Windows framework compatibility targets. -->
     <TargetFrameworks>net7.0-windows;net7.0;net48</TargetFrameworks>
@@ -9,7 +9,7 @@
   </PropertyGroup>
   
   <PropertyGroup>
-    <Version>0.7.2</Version>
+    <Version>0.7.3</Version>
     <Title>HopperWire</Title>
     <Company>AEC Tooling</Company>
     <Description>Description of HopperWire</Description>
