@@ -50,7 +50,7 @@ Use one unlocked HopperWire component per document. If several are unlocked, upd
 
 With Auto Update on, just save. Grasshopper has no event before a save, so HopperWire checks the layout as soon as Rhino is idle afterwards. If wires or its records changed, it saves the same file once more, leaving the document unmodified. This also works when the document was already unmodified, such as after an undo.
 
-HopperWire skips that check if the document was edited, its undo history changed, or another program replaced the file right after the save; your next save catches up. If something changes the document or its file during the update, or the second save fails, the document stays marked as modified and the component shows an error.
+HopperWire skips that check if the document was edited, objects moved, or its undo history changed right after the save; your next save catches up. It also skips it if another program replaced the file, except as noted below. If something changes the document or its file during the update, an object cannot be serialized, or the second save fails, the document stays marked as modified and the component shows an error.
 
 Wires also update when Refresh goes from false to true, when a threshold, the grid size, or Debug changes, when Auto Update is turned on, and when a new component is placed with it on. These mark the document as modified if anything changed and do not save.
 
@@ -59,6 +59,7 @@ Moving objects and opening a definition never update wires, so opening never mar
 Known limits:
 
 - If you save and close straight away, or choose Save when closing, the file keeps its previous wire displays. They update the next time you save it.
+- Saving a document that is already unmodified gives HopperWire no signal to identify the saved file by. If another program replaces the file before Rhino is idle, the second save can overwrite it. Grasshopper's own overwrite warning usually catches this, but it can be turned off and ignores changes within 10 ms.
 - A script or agent that saves with Auto Update on may see the document change just after its save, and HopperCode may end a transaction started in that moment. Turn Auto Update off and toggle Refresh before saving to get exactly one write.
 
 ## Build

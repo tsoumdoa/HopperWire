@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using GH_IO.Serialization;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Undo;
@@ -133,7 +134,11 @@ namespace HopperWire
         public override bool Write(GH_IWriter writer)
         {
             // Only schedules a check. Autosave, copying, undo and snapshots call this too.
-            if (_autoUpdate && !Locked && _followUp?.ObserveWrite(writer.ArchiveLocation) == true) Rhino.RhinoApp.Idle += OnIdle;
+            if (_autoUpdate && !Locked && _followUp?.ObserveWrite(writer.ArchiveLocation) == true)
+            {
+                Rhino.RhinoApp.Idle -= OnIdle;
+                Rhino.RhinoApp.Idle += OnIdle;
+            }
             _displayState.Write(writer);
             return base.Write(writer);
         }
@@ -205,6 +210,10 @@ namespace HopperWire
 
             public string FilePath => _doc.FilePath;
 
+            // Grasshopper rounds positions down when it lays objects out; that is not a move.
+            public string Layout => string.Join(";", _doc.Objects.Where(o => o.Attributes != null).Select(o =>
+                $"{o.InstanceGuid}:{Math.Floor(o.Attributes.Pivot.X)}:{Math.Floor(o.Attributes.Pivot.Y)}"));
+
             public (long WriteTicks, long Length)? Stamp(string path)
             {
                 try
@@ -229,6 +238,7 @@ namespace HopperWire
             // Saves this document itself, so switching tabs cannot redirect the write.
             public void Save()
             {
+                SaveFollowUp.RequireSerializable(_doc);
                 if (!new GH_DocumentIO(_doc).Save())
                     throw new InvalidOperationException("Grasshopper did not save the document.");
             }
@@ -242,6 +252,15 @@ namespace HopperWire
                 _monitor.ProcessAllWires(recordUndo);
             }
             catch (Exception ex) { _processError = ex.Message; }
+        }
+
+        // Merging documents moves objects without removing them.
+        public override void MovedBetweenDocuments(GH_Document oldDocument, GH_Document newDocument)
+        {
+            if (_monitorDocument != null && _monitorDocument != newDocument) _displayState.Clear();
+            Release();
+            _processError = null;
+            base.MovedBetweenDocuments(oldDocument, newDocument);
         }
 
         public override void RemovedFromDocument(GH_Document doc)

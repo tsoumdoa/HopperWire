@@ -30,6 +30,7 @@ internal static class SaveFollowUpChecks
                 if (changed && !value) FollowUp.ObserveClean();
             }
         }
+        public string Layout => _layout.ToString();
         public string Content => _layout + "/" + _wires;
         public bool Clean => !IsModified && Disk == Content;
         public string FilePath => Path;
@@ -39,6 +40,8 @@ internal static class SaveFollowUpChecks
         public void Move() { _layout++; IsModified = true; }
         // Undo, redo and HopperFormat record or replay undo without marking the document as modified.
         public void Format() { _layout++; FollowUp.ObserveEdit(); }
+        // A drag in progress and HopperCode's moveComponent raise no event at all.
+        public void MoveSilently() => _layout++;
         // Copying, undo and HopperCode snapshots serialize without a target file.
         public void Snapshot() => FollowUp.ObserveWrite(null);
         // Autosave and backups write other files; a save writes the document's own.
@@ -143,6 +146,17 @@ internal static class SaveFollowUpChecks
         doc.Path = "c.gh";
         check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Writes == 1 && doc.Clean, "An automated Save As is followed up");
 
+        foreach (var pending in new[] { "autosave.gh", "backup.gh", "a.gh" })
+        {
+            doc = new FakeDocument();
+            doc.Format();
+            doc.WriteTo(pending);
+            doc.WriteTo("c.gh");
+            doc.Path = "c.gh";
+            check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Writes == 1 && doc.Clean,
+                "A pending write to " + pending + " does not hide an automated Save As");
+        }
+
         doc = new FakeDocument();
         doc.Move();
         doc.Save();
@@ -163,7 +177,7 @@ internal static class SaveFollowUpChecks
         for (int i = 0; i < 3; i++) { doc.Move(); doc.Save(); }
         check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Passes == 1 && doc.Writes == 4, "Rapid saves share one follow-up");
 
-        foreach (Action<FakeDocument> edit in new Action<FakeDocument>[] { d => d.Move(), d => d.Format() })
+        foreach (Action<FakeDocument> edit in new Action<FakeDocument>[] { d => d.Move(), d => d.Format(), d => d.MoveSilently() })
         {
             doc = new FakeDocument();
             doc.Move();
@@ -177,7 +191,7 @@ internal static class SaveFollowUpChecks
         }
 
         foreach (var (interfere, writes) in new (Action<FakeDocument>, int)[] {
-            (d => d.Format(), 1), (d => d.Touch("a.gh"), 1), (d => d.Path = "b.gh", 1), (d => d.Save(), 2) })
+            (d => d.Format(), 1), (d => d.MoveSilently(), 1), (d => d.Touch("a.gh"), 1), (d => d.Path = "b.gh", 1), (d => d.Save(), 2) })
         {
             doc = new FakeDocument();
             doc.Move();
@@ -207,12 +221,29 @@ internal static class SaveFollowUpChecks
         doc.FollowUp.Run();
         check(doc.FollowUp.Run() == FollowUpResult.None && doc.Writes == 3 && doc.Clean, "Saves nested in the follow-up are ignored");
 
+        SaveFollowUp.RequireSerializable(new TargetProbe());
+        bool refused = false;
+        try { SaveFollowUp.RequireSerializable(new FailingObject()); }
+        catch (InvalidOperationException) { refused = true; }
+        check(refused, "An object that cannot be serialized stops the second write");
+
         // The real archive tells a component which file it is being written to.
         var probe = new TargetProbe();
         new GH_Archive().AppendObject(probe, "Definition");
         check(string.IsNullOrEmpty(probe.Target), "A snapshot archive has no target");
         new GH_Archive { Path = "a.gh" }.AppendObject(probe, "Definition");
         check(probe.Target == "a.gh", "A save archive names its target, also inside nested objects");
+    }
+
+    // Mirrors GH_Document.Write: it drops the object, records an error and still succeeds.
+    private sealed class FailingObject : GH_ISerializable
+    {
+        public bool Read(GH_IReader reader) => true;
+        public bool Write(GH_IWriter writer)
+        {
+            writer.CreateChunk("Objects").AddMessage("Failed to serialize", GH_Message_Type.error);
+            return true;
+        }
     }
 
     private sealed class TargetProbe : GH_ISerializable
