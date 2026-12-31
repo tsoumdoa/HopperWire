@@ -9,7 +9,7 @@ namespace HopperWire
     {
         (string Path, long WriteTicks, long Length)? FileStamp { get; }
         bool IsModified { get; }
-        // The document is on the canvas and HopperWire is unlocked.
+        // The document is on the canvas, and HopperWire is unlocked and still watching it.
         bool IsActive { get; }
         // Returns true when wire displays or managed-input records changed.
         bool UpdateWires();
@@ -52,7 +52,7 @@ namespace HopperWire
             if (!Pending || _saving) return FollowUpResult.None;
             Pending = false;
             // Never write newer edits, another tab's document, or over a file that changed since the save.
-            if (_editedSinceSave || _host.IsModified || !CanSave())
+            if (_host.IsModified || !CanSave())
                 return FollowUpResult.Deferred;
             if (!_host.UpdateWires()) return FollowUpResult.Unchanged;
             // Updating raises events, and the save service writes whichever document is active now.
@@ -68,6 +68,6 @@ namespace HopperWire
             finally { _saving = false; }
         }
 
-        private bool CanSave() => _host.IsActive && _host.FileStamp == _lastSavedFile;
+        private bool CanSave() => !_editedSinceSave && _host.IsActive && _host.FileStamp == _lastSavedFile;
     }
 }

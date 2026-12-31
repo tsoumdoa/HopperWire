@@ -142,7 +142,8 @@ internal static class SaveFollowUpChecks
 
         // Callbacks raised by the update itself can switch tabs, save, or replace the file.
         foreach (var (interfere, writes) in new (Action<FakeDocument>, int)[] {
-            (d => d.IsActive = false, 1), (d => d.DiskTicks++, 1), (d => d.Path = "b.gh", 1), (d => d.Save(), 2) })
+            (d => d.IsActive = false, 1), (d => d.MoveWithoutDirtyFlag(), 1),
+            (d => d.DiskTicks++, 1), (d => d.Path = "b.gh", 1), (d => d.Save(), 2) })
         {
             doc = new FakeDocument();
             doc.Move();
@@ -152,7 +153,8 @@ internal static class SaveFollowUpChecks
             bool refused = false;
             try { doc.FollowUp.Run(); }
             catch (InvalidOperationException) { refused = true; }
-            check(refused && doc.Writes == writes, "A change of target during the update stops the follow-up write");
+            check(refused && doc.Writes == writes && doc.IsModified == (writes == 1),
+                "An edit or change of target during the update stops the follow-up write");
         }
 
         doc = new FakeDocument();

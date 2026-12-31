@@ -201,7 +201,8 @@ namespace HopperWire
 
             public (string Path, long WriteTicks, long Length)? FileStamp => GetFileStamp(_doc);
             public bool IsModified => _doc.IsModified;
-            public bool IsActive => !_owner.Locked && Grasshopper.Instances.ActiveCanvas?.Document == _doc;
+            public bool IsActive => !_owner.Locked && _owner._document == _doc &&
+                Grasshopper.Instances.ActiveCanvas?.Document == _doc;
 
             public bool UpdateWires() => _owner.Process(_doc, true) &&
                 (_owner._monitor.ModifiedCount > 0 || _owner._monitor.HasStateChanges);
