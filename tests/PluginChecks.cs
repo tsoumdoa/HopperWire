@@ -17,7 +17,7 @@ internal static class PluginChecks
     private static readonly string[] SaveMembers = {
         "Save", "SaveAs", "SaveQuiet", "SaveBackup", "SaveDocument", "SaveDocumentAs",
         "ScriptAccess_SaveDocument", "ScriptAccess_SaveDocumentAs", "AutoSave", "WriteToFile",
-        "add_ModifiedChanged", "add_FilePathChanged"
+        "add_ModifiedChanged", "add_FilePathChanged", "add_Idle", "ScheduleSolution", "InvokeOnUiThread"
     };
 
     public static void Run(Action<bool, string> check)
@@ -33,7 +33,7 @@ internal static class PluginChecks
                 .Select(handle => metadata.GetString(metadata.GetMemberReference(handle).Name)).ToHashSet();
             check(members.Contains("set_WireDisplay"), $"{framework}: the scan sees the plugin's Grasshopper calls");
             var found = SaveMembers.Where(members.Contains).ToArray();
-            check(found.Length == 0, $"{framework}: must not save or watch saves, but uses {string.Join(", ", found)}");
+            check(found.Length == 0, $"{framework}: must not save, watch saves or defer work, but uses {string.Join(", ", found)}");
         }
 
         var batch = new WireUndoBatch();

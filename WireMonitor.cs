@@ -33,6 +33,7 @@ namespace HopperWire
         private readonly StringBuilder _debugLog = new StringBuilder();
 
         public string DebugLog => _debugLog.ToString();
+        public bool HasRun { get; private set; }
         public int WireCount { get; private set; }
         public int ModifiedCount { get; private set; }
 
@@ -60,6 +61,7 @@ namespace HopperWire
             // Recording clears redo. Undo or redo can itself replay a Refresh, so keep any remaining redo steps.
             _undo = recordUndo && _document.UndoServer.RedoCount == 0 ? new WireUndoBatch() : null;
             _debugLog.Clear();
+            HasRun = true;
             WireCount = 0;
             ModifiedCount = 0;
             if (_debug)

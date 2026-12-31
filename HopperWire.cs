@@ -100,9 +100,9 @@ namespace HopperWire
                 // Opening or placing the component is not an edit the user should have to undo.
                 Process(!newMonitor && (!auto || refreshTriggered));
             if (_processError != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Error, _processError);
-            da.SetData(0, _processError == null
-                ? $"Processed {_monitor.WireCount} wires, {_monitor.ModifiedCount} changed"
-                : $"Error: {_processError}");
+            da.SetData(0, _processError != null ? $"Error: {_processError}"
+                : _monitor.HasRun ? $"Processed {_monitor.WireCount} wires, {_monitor.ModifiedCount} changed"
+                : "Wires not updated yet. Toggle Refresh to update.");
             da.SetData(1, _monitor.DebugLog);
         }
 

@@ -119,7 +119,7 @@ Check(!metadata.Apply(metadataId, GH_ParamWireDisplay.@default, GH_ParamWireDisp
 Check(metadata.Revision != revision, "Acquiring an already-Default input still requires persisting metadata");
 revision = metadata.Revision;
 metadata.Apply(metadataId, GH_ParamWireDisplay.@default, GH_ParamWireDisplay.@default, _ => { });
-Check(metadata.Revision == revision, "An unchanged pass does not request another save");
+Check(metadata.Revision == revision, "An unchanged pass does not mark the document as modified");
 metadata.Remove(metadataId);
 Check(metadata.Revision != revision, "Pruning a deleted input requires persisting metadata");
 

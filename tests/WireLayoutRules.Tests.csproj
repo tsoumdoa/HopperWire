@@ -18,6 +18,8 @@
     <PackageReference Include="System.Drawing.Common" Version="7.0.0" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Build every plugin target first so the checks never read stale output. -->
+    <ProjectReference Include="../HopperWire.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
     <AssemblyMetadata Include="PluginOutput" Value="$(MSBuildProjectDirectory)/../bin/$(Configuration)" />
   </ItemGroup>
 </Project>
