@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -135,10 +136,7 @@ namespace HopperWire
         {
             // Only schedules a check. Autosave, copying, undo and snapshots call this too.
             if (_autoUpdate && !Locked && _followUp?.ObserveWrite(writer.ArchiveLocation) == true)
-            {
-                Rhino.RhinoApp.Idle -= OnIdle;
-                Rhino.RhinoApp.Idle += OnIdle;
-            }
+                Rhino.RhinoApp.Idle += OnIdle; // Rhino ignores a handler that is already subscribed.
             _displayState.Write(writer);
             return base.Write(writer);
         }
@@ -210,9 +208,10 @@ namespace HopperWire
 
             public string FilePath => _doc.FilePath;
 
-            // Grasshopper rounds positions down when it lays objects out; that is not a move.
-            public string Layout => string.Join(";", _doc.Objects.Where(o => o.Attributes != null).Select(o =>
-                $"{o.InstanceGuid}:{Math.Floor(o.Attributes.Pivot.X)}:{Math.Floor(o.Attributes.Pivot.Y)}"));
+            public List<(Guid Id, PointF Pivot)> Layout => _doc.Objects.Where(o => o.Attributes != null)
+                .Select(o => (o.InstanceGuid, o.Attributes.Pivot)).ToList();
+
+            public void CheckSerializable() => SaveFollowUp.RequireSerializable(_doc);
 
             public (long WriteTicks, long Length)? Stamp(string path)
             {
@@ -238,7 +237,6 @@ namespace HopperWire
             // Saves this document itself, so switching tabs cannot redirect the write.
             public void Save()
             {
-                SaveFollowUp.RequireSerializable(_doc);
                 if (!new GH_DocumentIO(_doc).Save())
                     throw new InvalidOperationException("Grasshopper did not save the document.");
             }

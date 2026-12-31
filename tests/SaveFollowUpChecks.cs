@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using GH_IO;
 using GH_IO.Serialization;
 using HopperWire;
@@ -15,7 +16,7 @@ internal static class SaveFollowUpChecks
         public string Path = "a.gh";
         public int Writes, Passes;
         public bool SaveFails, WiresFlap;
-        public Action DuringUpdate, DuringSave;
+        public Action DuringUpdate, DuringTrial, DuringSave;
         public string Disk;
 
         public FakeDocument() => FollowUp = new SaveFollowUp(this);
@@ -30,7 +31,7 @@ internal static class SaveFollowUpChecks
                 if (changed && !value) FollowUp.ObserveClean();
             }
         }
-        public string Layout => _layout.ToString();
+        public List<(Guid Id, PointF Pivot)> Layout => new() { (Guid.Empty, new PointF(_layout, 0)) };
         public string Content => _layout + "/" + _wires;
         public bool Clean => !IsModified && Disk == Content;
         public string FilePath => Path;
@@ -62,6 +63,8 @@ internal static class SaveFollowUpChecks
             DuringUpdate?.Invoke();
             return true;
         }
+
+        public void CheckSerializable() => DuringTrial?.Invoke();
 
         public void Save()
         {
@@ -200,6 +203,14 @@ internal static class SaveFollowUpChecks
             doc.DuringUpdate = () => interfere(current);
             check(Refused(doc) && doc.Writes == writes && doc.IsModified == (writes == 1),
                 "An edit or file change during the update stops the second write without hiding it");
+
+            doc = new FakeDocument();
+            doc.Move();
+            doc.Save();
+            var trial = doc;
+            doc.DuringTrial = () => interfere(trial);
+            check(Refused(doc) && doc.Writes == writes && doc.IsModified == (writes == 1),
+                "An edit or file change during the trial serialization stops the second write too");
         }
 
         doc = new FakeDocument();
@@ -211,6 +222,24 @@ internal static class SaveFollowUpChecks
         doc.SaveFails = false;
         doc.Save();
         check(doc.FollowUp.Run() == FollowUpResult.Unchanged && doc.Clean, "The next save recovers");
+
+        doc = new FakeDocument();
+        doc.Move();
+        doc.Save();
+        doc.MoveSilently();
+        doc.SaveFails = true;
+        try { doc.Save(); } catch (InvalidOperationException) { }
+        doc.SaveFails = false;
+        check(doc.FollowUp.Run() == FollowUpResult.None && doc.Writes == 1 && doc.Passes == 0,
+            "A failed repeat save does not let the follow-up save a later move");
+
+        var id = Guid.NewGuid();
+        List<(Guid, PointF)> At(float x) => new() { (id, new PointF(x, -0.5f)) };
+        check(!SaveFollowUp.Moved(At(100.25f), At(100.25f)) &&
+            !SaveFollowUp.Moved(At(100.25f), new() { (id, new PointF(100, -1)) }), "Native layout rounding is not a move");
+        check(SaveFollowUp.Moved(At(100.25f), At(100.75f)), "A move within one pixel is a move");
+        check(SaveFollowUp.Moved(At(100), new()) && SaveFollowUp.Moved(At(100), new() { (Guid.NewGuid(), new PointF(100, -0.5f)) }),
+            "Added, removed or replaced objects are a change");
 
         // Another plugin that saves in response to our save cannot start a loop.
         doc = new FakeDocument();

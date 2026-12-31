@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using GH_IO;
 using GH_IO.Serialization;
 
@@ -15,9 +16,11 @@ namespace HopperWire
         (long WriteTicks, long Length)? Stamp(string path);
         bool IsModified { get; }
         // Object positions, to notice moves that raise no event.
-        string Layout { get; }
+        List<(Guid Id, PointF Pivot)> Layout { get; }
         // Returns true when it changed the document, which must then be marked as modified.
         bool UpdateWires();
+        // Throws when an object cannot be serialized.
+        void CheckSerializable();
         void Save();
     }
 
@@ -29,7 +32,7 @@ namespace HopperWire
         private sealed class PendingWrite
         {
             public (long WriteTicks, long Length)? Before, Written, AtLastEdit;
-            public string Layout;
+            public List<(Guid Id, PointF Pivot)> Layout;
         }
 
         private readonly ISaveHost _host;
@@ -44,11 +47,7 @@ namespace HopperWire
         public bool ObserveWrite(string target)
         {
             if (_saving || string.IsNullOrEmpty(target)) return false;
-            // Saved again before Run: keep the first stamp, expect a newer file.
-            if (!_pending.TryGetValue(target, out var write))
-                _pending.Add(target, write = new PendingWrite { Before = _host.Stamp(target) });
-            write.Written = null;
-            write.Layout = _host.Layout;
+            _pending[target] = new PendingWrite { Before = _host.Stamp(target), Layout = _host.Layout };
             return true;
         }
 
@@ -74,24 +73,25 @@ namespace HopperWire
         public FollowUpResult Run()
         {
             if (_saving) return FollowUpResult.None;
+            _saving = true;
             try
             {
                 var write = Current;
                 if (write == null) return FollowUpResult.None;
-                string path = _host.FilePath, layout = write.Layout;
+                string path = _host.FilePath;
                 var saved = _host.Stamp(path);
                 if (saved == null || saved == write.Before) return FollowUpResult.None;
                 // Another program replaced the file. Saving an unmodified document raises no event to compare with.
                 if (write.Written != null && saved != write.Written) return FollowUpResult.Skipped;
                 // Edits made after the save belong to the user's next save, which updates wires too.
                 // Dragging and HopperCode moves raise no event at first, so compare the layout as well.
-                if (_host.IsModified || write.AtLastEdit == saved || _host.Layout != layout) return FollowUpResult.Skipped;
+                if (_host.IsModified || write.AtLastEdit == saved || Moved(write.Layout, _host.Layout)) return FollowUpResult.Skipped;
                 if (!_host.UpdateWires()) return FollowUpResult.Unchanged;
-                // Updating raises events, so other code may have edited or saved in the meantime.
-                if (!_host.IsModified || write.AtLastEdit == saved || _host.Layout != layout ||
+                _host.CheckSerializable();
+                // Updating and serializing run other code, which may have edited or saved in the meantime.
+                if (!_host.IsModified || write.AtLastEdit == saved || Moved(write.Layout, _host.Layout) ||
                     _host.FilePath != path || _host.Stamp(path) != saved)
                     throw new InvalidOperationException("The document or its file changed during the update.");
-                _saving = true;
                 _host.Save();
                 return FollowUpResult.Saved;
             }
@@ -100,6 +100,19 @@ namespace HopperWire
                 _saving = false;
                 _pending.Clear();
             }
+        }
+
+        public static bool Moved(List<(Guid Id, PointF Pivot)> before, List<(Guid Id, PointF Pivot)> now)
+        {
+            if (before.Count != now.Count) return true;
+            for (int i = 0; i < now.Count; i++)
+            {
+                PointF was = before[i].Pivot, pivot = now[i].Pivot;
+                // Grasshopper rounds many positions down when it next lays objects out; that is not a move.
+                var laidOut = new PointF((float)Math.Floor(was.X), (float)Math.Floor(was.Y));
+                if (now[i].Id != before[i].Id || (pivot != was && pivot != laidOut)) return true;
+            }
+            return false;
         }
 
         // Grasshopper drops an object that fails to serialize and still reports a successful save.
