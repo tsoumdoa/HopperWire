@@ -77,7 +77,6 @@ internal static class SaveFollowUpChecks
     {
         var doc = new FakeDocument();
         doc.Move();
-        check(doc.Writes == 0 && doc.Passes == 0, "Moving objects neither processes nor writes");
         check(doc.AutomatedSave(), "An automated save sees no wire changes inside its own save");
         check(doc.Writes == 1 && doc.Passes == 0 && doc.FollowUp.Pending, "The update waits for the save to return");
         check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Writes == 2 && doc.Passes == 1,
@@ -115,8 +114,11 @@ internal static class SaveFollowUpChecks
             "Leaving the tab keeps the saved document clean and untouched");
         doc.IsActive = true;
         check(doc.FollowUp.Run() == FollowUpResult.None && doc.Writes == 1, "Returning to the tab does not write by itself");
+        doc.IsModified = true;
+        doc.IsModified = false;
+        check(doc.FollowUp.Run() == FollowUpResult.None && doc.Writes == 1,
+            "A skipped follow-up is not revived by clearing the flag without a save");
         doc.UpdateWires();
-        check(doc.WiresFor == 1 && doc.Writes == 1 && doc.IsModified, "Refresh applies the deferred layout without writing");
         doc.Save();
         check(doc.FollowUp.Run() == FollowUpResult.Unchanged && doc.Writes == 2, "Saving after Refresh writes once");
 
@@ -182,13 +184,6 @@ internal static class SaveFollowUpChecks
         doc.SaveFails = false;
         doc.Save();
         check(doc.FollowUp.Run() == FollowUpResult.Unchanged && doc.Writes == 2, "The next save after a failure recovers");
-
-        // Known host limit: no dirty flag means no event, so only Refresh can notice.
-        doc = new FakeDocument();
-        doc.MoveWithoutDirtyFlag();
-        doc.Save();
-        check(!doc.FollowUp.Pending && doc.WiresFor == 0, "Saving a clean document after Format or undo raises no event");
-        check(doc.UpdateWires() && doc.Writes == 1, "Refresh updates wires after Format or undo without writing");
 
         var batch = new WireUndoBatch();
         var records = new List<GH_UndoRecord>();

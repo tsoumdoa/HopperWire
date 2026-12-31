@@ -9,6 +9,7 @@ namespace HopperWire
     {
         (string Path, long WriteTicks, long Length)? FileStamp { get; }
         bool IsModified { get; }
+        // The document is on the canvas and HopperWire is unlocked.
         bool IsActive { get; }
         // Returns true when wire displays or managed-input records changed.
         bool UpdateWires();
@@ -31,15 +32,16 @@ namespace HopperWire
             _lastSavedFile = host.FileStamp;
         }
 
-        // Called when the document becomes unmodified; only a new file stamp means it was saved.
-        public void ObserveClean()
+        // Called when the document becomes unmodified. Returns true for a new file stamp, meaning a save.
+        public bool ObserveClean()
         {
-            if (_saving) return;
+            if (_saving) return false;
             var stamp = _host.FileStamp;
-            if (stamp == null || stamp == _lastSavedFile) return;
+            if (stamp == null || stamp == _lastSavedFile) return false;
             _lastSavedFile = stamp;
             _editedSinceSave = false;
             Pending = true;
+            return true;
         }
 
         // Undo, redo and HopperFormat change layout without setting the modified flag.

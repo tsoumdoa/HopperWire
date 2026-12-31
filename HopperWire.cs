@@ -102,9 +102,7 @@ namespace HopperWire
             if (wasConflict) _processError = null;
             if (settingsChanged || refreshTriggered || (auto && (newMonitor || autoChanged || wasConflict)))
                 Process(doc, false);
-            // Solving clears runtime messages, so repeat anything a save callback reported.
-            if (_processError != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Error, _processError);
-            else if (_deferred != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, _deferred);
+            ShowMessage();
             da.SetData(0, _processError == null
                 ? _deferred ?? $"Processed {_monitor.WireCount} wires, {_monitor.ModifiedCount} changed" +
                   (auto ? " (Auto update ON)" : "")
@@ -135,6 +133,7 @@ namespace HopperWire
             _monitor?.Dispose();
             _monitor = null;
             _monitorDocument = null;
+            _processError = _deferred = null;
             _displayState.Read(reader);
             return base.Read(reader);
         }
@@ -157,8 +156,8 @@ namespace HopperWire
             {
                 _document.ModifiedChanged -= OnModifiedChanged;
                 _document.UndoStateChanged -= OnUndoStateChanged;
+                Rhino.RhinoApp.Idle -= OnIdle;
             }
-            Rhino.RhinoApp.Idle -= OnIdle;
             _document = null;
             _followUp = null;
         }
@@ -166,11 +165,10 @@ namespace HopperWire
         private void OnModifiedChanged(object sender, GH_DocModifiedEventArgs e)
         {
             var doc = sender as GH_Document;
-            if (e.Modified || !_autoUpdate || _processing || Locked ||
+            if (e.Modified || !_autoUpdate || _processing ||
                 doc == null || doc != _document || doc != OnPingDocument()) return;
-            _followUp.ObserveClean();
             // This event is raised inside the save, before its caller has finished with the document.
-            if (_followUp.Pending) Rhino.RhinoApp.Idle += OnIdle;
+            if (_followUp.ObserveClean()) Rhino.RhinoApp.Idle += OnIdle;
         }
 
         private void OnUndoStateChanged(object sender, GH_DocUndoEventArgs e) => _followUp?.ObserveUndoChange();
@@ -179,12 +177,12 @@ namespace HopperWire
         {
             Rhino.RhinoApp.Idle -= OnIdle;
             var doc = _document;
-            if (doc == null || !_autoUpdate || Locked || doc != OnPingDocument()) return;
+            if (doc == null || !_autoUpdate || doc != OnPingDocument()) return;
             try
             {
                 if (_followUp.Run() != FollowUpResult.Deferred) return;
                 _processError = null;
-                _deferred = "Wire layout not checked: the document changed or was no longer active after saving. Use Refresh to update.";
+                _deferred = "Wire layout not checked: after saving, the document changed or was no longer active, or HopperWire was disabled. Use Refresh to update.";
                 ScheduleOutputs(doc);
             }
             catch (Exception ex) { ReportSaveError(doc, ex); }
@@ -203,7 +201,7 @@ namespace HopperWire
 
             public (string Path, long WriteTicks, long Length)? FileStamp => GetFileStamp(_doc);
             public bool IsModified => _doc.IsModified;
-            public bool IsActive => Grasshopper.Instances.ActiveCanvas?.Document == _doc;
+            public bool IsActive => !_owner.Locked && Grasshopper.Instances.ActiveCanvas?.Document == _doc;
 
             public bool UpdateWires() => _owner.Process(_doc, true) &&
                 (_owner._monitor.ModifiedCount > 0 || _owner._monitor.HasStateChanges);
@@ -246,7 +244,6 @@ namespace HopperWire
             if (HasControllerConflict(doc))
             {
                 _processError = ControllerConflict;
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, ControllerConflict);
                 if (updateOutputs) ScheduleOutputs(doc);
                 return false;
             }
@@ -273,7 +270,17 @@ namespace HopperWire
         private void ScheduleOutputs(GH_Document doc)
         {
             ExpireSolution(false);
+            // Expiring clears messages, and no solve follows while the solver is disabled.
+            ShowMessage();
             doc.ScheduleSolution(1);
+        }
+
+        private void ShowMessage()
+        {
+            if (_processError != null)
+                AddRuntimeMessage(_processError == ControllerConflict ? GH_RuntimeMessageLevel.Warning
+                    : GH_RuntimeMessageLevel.Error, _processError);
+            else if (_deferred != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, _deferred);
         }
 
         public override void RemovedFromDocument(GH_Document doc)
@@ -282,6 +289,7 @@ namespace HopperWire
             _monitor?.Dispose();
             _monitor = null;
             _monitorDocument = null;
+            _processError = _deferred = null;
             _displayState.Clear();
             base.RemovedFromDocument(doc);
         }
