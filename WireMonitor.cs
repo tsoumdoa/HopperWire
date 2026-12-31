@@ -4,8 +4,6 @@ using System.Drawing;
 using System.Text;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
-using Grasshopper.Kernel.Undo;
-using Grasshopper.Kernel.Undo.Actions;
 
 namespace HopperWire
 {
@@ -32,6 +30,7 @@ namespace HopperWire
         private bool _debug;
         private bool _skipUndo;
         private readonly WireDisplayState _displayState;
+        private readonly WireUndoBatch _undo = new WireUndoBatch();
         private readonly StringBuilder _debugLog = new StringBuilder();
         private long _stateRevisionBeforeProcessing;
 
@@ -100,23 +99,31 @@ namespace HopperWire
             }
             WireCount = wires.Count;
 
-            // Grasshopper has one display per input; aggregate all incoming paths first.
-            foreach (var target in targets.Values)
+            try
             {
-                ApplyTargetMode(target.Target, ToDisplay(target.Decision.Mode));
-                if (_debug)
-                    _debugLog.AppendLine($"Input {target.Target.NickName}: final {target.Decision.Mode}");
-            }
+                // Grasshopper has one display per input; aggregate all incoming paths first.
+                foreach (var target in targets.Values)
+                {
+                    ApplyTargetMode(target.Target, ToDisplay(target.Decision.Mode));
+                    if (_debug)
+                        _debugLog.AppendLine($"Input {target.Target.NickName}: final {target.Decision.Mode}");
+                }
 
-            // ManagedTargets is a snapshot: cleanup can remove deleted entries as it iterates.
-            foreach (var id in _displayState.ManagedTargets)
-            {
-                if (targets.ContainsKey(id)) continue;
-                var param = _document.FindParameter(id);
-                if (param == null) _displayState.Remove(id);
-                else if (param.SourceCount == 0) ApplyTargetMode(param, GH_ParamWireDisplay.@default);
+                // ManagedTargets is a snapshot: cleanup can remove deleted entries as it iterates.
+                foreach (var id in _displayState.ManagedTargets)
+                {
+                    if (targets.ContainsKey(id)) continue;
+                    var param = _document.FindParameter(id);
+                    if (param == null) _displayState.Remove(id);
+                    else if (param.SourceCount == 0) ApplyTargetMode(param, GH_ParamWireDisplay.@default);
+                }
             }
-            if (ModifiedCount > 0 || HasStateChanges) _document.IsModified = true;
+            finally
+            {
+                // Keep applied changes undoable and marked unsaved even if a later input fails.
+                _undo.Push(_document.UndoServer.PushUndoRecord);
+                if (ModifiedCount > 0 || HasStateChanges) _document.IsModified = true;
+            }
             if (_debug)
                 _debugLog.AppendLine($"Processed {WireCount} connections; {crossingTargets.Count} crossing targets; " +
                     $"{layoutReasons.Count} layout targets; modified {ModifiedCount} input displays");
@@ -245,12 +252,7 @@ namespace HopperWire
         private void SetWireDisplay(IGH_Param param, GH_ParamWireDisplay newMode)
         {
             if (param == null || _document == null) return;
-            if (!_skipUndo)
-            {
-                var record = new GH_UndoRecord("Set Wire Display");
-                record.AddAction(new GH_WireDisplayAction(param));
-                _document.UndoServer.PushUndoRecord(record);
-            }
+            if (!_skipUndo) _undo.Capture(param);
             param.WireDisplay = newMode;
         }
     }

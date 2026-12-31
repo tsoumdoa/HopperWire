@@ -13,6 +13,8 @@
     <Compile Include="../WireGeometry.cs" Link="WireGeometry.cs" />
     <Compile Include="../SpatialGrid.cs" Link="SpatialGrid.cs" />
     <Compile Include="../WireCrossings.cs" Link="WireCrossings.cs" />
+    <Compile Include="../SaveFollowUp.cs" Link="SaveFollowUp.cs" />
+    <Compile Include="../WireUndoBatch.cs" Link="WireUndoBatch.cs" />
     <PackageReference Include="Grasshopper" Version="8.0.23304.9001" />
     <PackageReference Include="System.Drawing.Common" Version="7.0.0" />
   </ItemGroup>

@@ -15,10 +15,10 @@ namespace HopperWire
         private readonly WireDisplayState _displayState = new WireDisplayState();
         private GH_Document _monitorDocument;
         private GH_Document _document;
-        private (string Path, long WriteTicks, long Length)? _lastSavedFile;
+        private SaveFollowUp _followUp;
         private double _lastFaint = DefaultFaint, _lastHidden = DefaultHidden, _lastGrid = DefaultGrid;
-        private bool _lastDebug, _lastRefresh, _autoUpdate, _processing, _saving;
-        private string _processError;
+        private bool _lastDebug, _lastRefresh, _autoUpdate, _processing;
+        private string _processError, _deferred;
         private const string ControllerConflict = "Multiple unlocked HopperWire components: lock or remove extras to resume wire updates.";
 
         public HopperWire() : base("Hopper Wire", "HopperWire",
@@ -102,8 +102,11 @@ namespace HopperWire
             if (wasConflict) _processError = null;
             if (settingsChanged || refreshTriggered || (auto && (newMonitor || autoChanged || wasConflict)))
                 Process(doc, false);
+            // Solving clears runtime messages, so repeat anything a save callback reported.
+            if (_processError != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Error, _processError);
+            else if (_deferred != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, _deferred);
             da.SetData(0, _processError == null
-                ? $"Processed {_monitor.WireCount} wires, {_monitor.ModifiedCount} changed" +
+                ? _deferred ?? $"Processed {_monitor.WireCount} wires, {_monitor.ModifiedCount} changed" +
                   (auto ? " (Auto update ON)" : "")
                 : $"Error: {_processError}");
             da.SetData(1, _monitor.DebugLog);
@@ -142,7 +145,7 @@ namespace HopperWire
             {
                 Unsubscribe();
                 _document = doc;
-                _lastSavedFile = GetFileStamp(doc);
+                _followUp = new SaveFollowUp(new SaveHost(this, doc));
                 doc.ModifiedChanged += OnModifiedChanged;
             }
         }
@@ -150,21 +153,61 @@ namespace HopperWire
         private void Unsubscribe()
         {
             if (_document != null) _document.ModifiedChanged -= OnModifiedChanged;
+            Rhino.RhinoApp.Idle -= OnIdle;
             _document = null;
-            _lastSavedFile = null;
+            _followUp = null;
         }
 
         private void OnModifiedChanged(object sender, GH_DocModifiedEventArgs e)
         {
             var doc = sender as GH_Document;
-            if (e.Modified || !_autoUpdate || _processing || _saving || Locked ||
+            if (e.Modified || !_autoUpdate || _processing || Locked ||
                 doc == null || doc != _document || doc != OnPingDocument()) return;
-            var stamp = GetFileStamp(doc);
-            if (stamp == null || stamp == _lastSavedFile) return;
-            _lastSavedFile = stamp;
-            if (!Process(doc, true) || (_monitor.ModifiedCount == 0 && !_monitor.HasStateChanges))
-                return;
-            SaveAfterUpdate(doc);
+            _followUp.ObserveClean();
+            // This event is raised inside the save, before its caller has finished with the document.
+            if (_followUp.Pending) Rhino.RhinoApp.Idle += OnIdle;
+        }
+
+        private void OnIdle(object sender, EventArgs e)
+        {
+            Rhino.RhinoApp.Idle -= OnIdle;
+            var doc = _document;
+            if (doc == null || !_autoUpdate || Locked || doc != OnPingDocument()) return;
+            try
+            {
+                if (_followUp.Run() != FollowUpResult.Deferred) return;
+                _deferred = "Wire layout not checked: the document changed or was no longer active after saving. Use Refresh to update.";
+                ScheduleOutputs(doc);
+            }
+            catch (Exception ex) { ReportSaveError(doc, ex); }
+        }
+
+        private sealed class SaveHost : ISaveHost
+        {
+            private readonly HopperWire _owner;
+            private readonly GH_Document _doc;
+
+            public SaveHost(HopperWire owner, GH_Document doc)
+            {
+                _owner = owner;
+                _doc = doc;
+            }
+
+            public (string Path, long WriteTicks, long Length)? FileStamp => GetFileStamp(_doc);
+            public bool IsModified => _doc.IsModified;
+            public bool IsActive => Grasshopper.Instances.ActiveCanvas?.Document == _doc;
+
+            public bool UpdateWires() => _owner.Process(_doc, true) &&
+                (_owner._monitor.ModifiedCount > 0 || _owner._monitor.HasStateChanges);
+
+            public void Save()
+            {
+                var grasshopper = Rhino.RhinoApp.GetPlugInObject("Grasshopper")
+                    as Grasshopper.Plugin.GH_RhinoScriptInterface;
+                if (grasshopper == null) throw new InvalidOperationException("Grasshopper save service is unavailable.");
+                if (!grasshopper.SaveDocument())
+                    throw new InvalidOperationException("Grasshopper did not save the document.");
+            }
         }
 
         private static (string Path, long WriteTicks, long Length)? GetFileStamp(GH_Document doc)
@@ -181,44 +224,10 @@ namespace HopperWire
             catch (ArgumentException) { return null; }
         }
 
-        private void SaveAfterUpdate(GH_Document doc)
-        {
-            _saving = true;
-            try
-            {
-                Rhino.RhinoApp.InvokeOnUiThread((Action)(() =>
-                {
-                    try
-                    {
-                        if (doc != OnPingDocument() || !_autoUpdate || Locked || HasControllerConflict(doc)) return;
-                        if (Grasshopper.Instances.ActiveCanvas?.Document != doc)
-                            throw new InvalidOperationException("This document is no longer active.");
-                        var grasshopper = Rhino.RhinoApp.GetPlugInObject("Grasshopper")
-                            as Grasshopper.Plugin.GH_RhinoScriptInterface;
-                        if (grasshopper == null) throw new InvalidOperationException("Grasshopper save service is unavailable.");
-                        if (!grasshopper.SaveDocument())
-                            throw new InvalidOperationException("Grasshopper did not save the document.");
-                        _lastSavedFile = GetFileStamp(doc);
-                    }
-                    catch (Exception ex)
-                    {
-                        ReportSaveError(doc, ex);
-                    }
-                    finally { _saving = false; }
-                }));
-            }
-            catch (Exception ex)
-            {
-                _saving = false;
-                ReportSaveError(doc, ex);
-            }
-        }
-
         private void ReportSaveError(GH_Document doc, Exception ex)
         {
             if (doc != OnPingDocument()) return;
             _processError = $"Wire changes were applied, but the follow-up save failed: {ex.Message}";
-            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, _processError);
             ScheduleOutputs(doc);
         }
 
@@ -237,13 +246,13 @@ namespace HopperWire
             {
                 _processing = true;
                 _processError = null;
+                _deferred = null;
                 _monitor.ProcessAllWires();
                 return true;
             }
             catch (Exception ex)
             {
                 _processError = ex.Message;
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, _processError);
                 return false;
             }
             finally

@@ -40,13 +40,15 @@ Group, backward, and through-component rules apply only to inputs with one sourc
 
 Crossing and curve measurements are approximate.
 
-Each processing pass applies the display computed from the current layout and thresholds, including returning short, clear connections to Default. Manual display changes last until the next processing pass; HopperWire does not infer or preserve user preferences. Removing the component retains the last applied wire displays. Changes made with Auto Update off are recorded in the Grasshopper undo stack; changes with Auto Update on do not add undo records. The next pass recomputes displays after undo too.
+Each processing pass applies the display computed from the current layout and thresholds, including returning short, clear connections to Default. Manual display changes last until the next processing pass; HopperWire does not infer or preserve user preferences. Removing the component retains the last applied wire displays. With Auto Update off, each pass is one step in the Grasshopper undo stack; changes with Auto Update on do not add undo records. The next pass recomputes displays after undo too.
 
 HopperWire saves managed input IDs and their last applied displays with the component. Previously managed inputs that become disconnected reset to Default, including after reopening. They remain tracked while they exist so undo cannot leave a disconnected input stuck on an old style. Deleted inputs are dropped from the records. Older files are supported: connected inputs are recomputed on the next pass without a manual reset, and any saved original-setting preferences are ignored.
 
 Use one unlocked HopperWire component per document. If several are unlocked, updates pause with a warning until the extras are locked or removed. This prevents components with different thresholds from overwriting each other's results. After resolving a conflict, use Refresh if Auto Update is off.
 
-Auto Update checks the layout after a save. If that check changes wire displays or managed-input records, HopperWire saves the document again to persist them. Use Refresh for an immediate update without saving.
+Moving objects never triggers processing. Auto Update checks the layout once Rhino is idle after a save. If that check changes wire displays or managed-input records, HopperWire saves the document once more to persist them, so one save causes at most two file writes. If you edit the document, switch tabs, or the file changes on disk before the check runs, HopperWire changes and writes nothing, and its Status asks for a Refresh.
+
+Use Refresh for an immediate update without saving. It is also needed when a layout change does not mark the document as modified, because Grasshopper then reports no save. Native undo and redo work this way, as does HopperFormat 0.1.5. For scripted or agent workflows, set Auto Update to false and toggle Refresh before saving: each save then writes the file once.
 
 ## Build
 

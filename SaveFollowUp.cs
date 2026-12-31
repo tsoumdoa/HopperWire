@@ -1,0 +1,62 @@
+using System;
+
+namespace HopperWire
+{
+    internal enum FollowUpResult { None, Deferred, Unchanged, Saved }
+
+    // What the follow-up needs from Grasshopper, kept small so the sequence can be checked without Rhino.
+    internal interface ISaveHost
+    {
+        (string Path, long WriteTicks, long Length)? FileStamp { get; }
+        bool IsModified { get; }
+        bool IsActive { get; }
+        // Returns true when wire displays or managed-input records changed.
+        bool UpdateWires();
+        void Save();
+    }
+
+    // Turns an observed save into at most one more save. The work waits until the original save has
+    // returned: its caller may still be comparing or closing the document inside the saved event.
+    internal sealed class SaveFollowUp
+    {
+        private readonly ISaveHost _host;
+        private (string Path, long WriteTicks, long Length)? _lastSavedFile;
+        private bool _saving;
+
+        public bool Pending { get; private set; }
+
+        public SaveFollowUp(ISaveHost host)
+        {
+            _host = host;
+            _lastSavedFile = host.FileStamp;
+        }
+
+        // Called when the document becomes unmodified; only a new file stamp means it was saved.
+        public void ObserveClean()
+        {
+            if (_saving) return;
+            var stamp = _host.FileStamp;
+            if (stamp == null || stamp == _lastSavedFile) return;
+            _lastSavedFile = stamp;
+            Pending = true;
+        }
+
+        public FollowUpResult Run()
+        {
+            if (!Pending || _saving) return FollowUpResult.None;
+            Pending = false;
+            // Never write newer edits, another tab's document, or over a file that changed since the save.
+            if (_host.IsModified || !_host.IsActive || _host.FileStamp != _lastSavedFile)
+                return FollowUpResult.Deferred;
+            if (!_host.UpdateWires()) return FollowUpResult.Unchanged;
+            _saving = true;
+            try
+            {
+                _host.Save();
+                _lastSavedFile = _host.FileStamp;
+                return FollowUpResult.Saved;
+            }
+            finally { _saving = false; }
+        }
+    }
+}
