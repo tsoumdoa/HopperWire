@@ -50,7 +50,7 @@ Use one unlocked HopperWire component per document. If several are unlocked, upd
 
 With Auto Update on, just save. Grasshopper has no event before a save, so HopperWire checks the layout as soon as Rhino is idle afterwards. If wires or its records changed, it saves the same file once more, leaving the document unmodified. This also works when the document was already unmodified, such as after an undo.
 
-HopperWire skips that check if the document was edited or its undo history changed right after the save; your next save catches up. If something changes the document or its file during the update, or the second save fails, the document stays marked as modified and the component shows an error.
+HopperWire skips that check if the document was edited, its undo history changed, or another program replaced the file right after the save; your next save catches up. If something changes the document or its file during the update, or the second save fails, the document stays marked as modified and the component shows an error.
 
 Wires also update when Refresh goes from false to true, when a threshold, the grid size, or Debug changes, when Auto Update is turned on, and when a new component is placed with it on. These mark the document as modified if anything changed and do not save.
 

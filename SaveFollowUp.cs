@@ -22,7 +22,7 @@ namespace HopperWire
     {
         private readonly ISaveHost _host;
         private string _target;
-        private (long WriteTicks, long Length)? _beforeWrite, _atLastEdit;
+        private (long WriteTicks, long Length)? _beforeWrite, _written, _atLastEdit;
         private bool _saving;
 
         public SaveFollowUp(ISaveHost host) => _host = host;
@@ -33,12 +33,25 @@ namespace HopperWire
         public bool ObserveWrite(string target)
         {
             if (_saving || string.IsNullOrEmpty(target)) return false;
-            // Keep the first note for a file, and do not let an autosave or backup replace a save.
-            if (_target != null && (SamePath(target, _target) || !SamePath(target, _host.FilePath))) return false;
+            if (target == _target)
+            {
+                _written = null; // Saved again before Run: keep the first note, expect a newer file.
+                return false;
+            }
+            // Do not let an autosave or backup replace a save.
+            if (_target != null && target != _host.FilePath) return false;
             _target = target;
             _beforeWrite = _host.Stamp(target);
-            _atLastEdit = null;
+            _written = _atLastEdit = null;
             return true;
+        }
+
+        // Grasshopper clears the modified flag right after writing, so this is the file it wrote.
+        public void ObserveClean()
+        {
+            if (_target == null || _written != null || _target != _host.FilePath) return;
+            var stamp = _host.Stamp(_target);
+            if (stamp != _beforeWrite) _written = stamp;
         }
 
         // Undo, redo and HopperFormat change layout without marking the document as modified.
@@ -53,13 +66,16 @@ namespace HopperWire
             try
             {
                 var saved = _host.Stamp(_target);
-                if (saved == null || saved == _beforeWrite || !SamePath(_target, _host.FilePath)) return FollowUpResult.None;
+                if (saved == null || saved == _beforeWrite || _target != _host.FilePath) return FollowUpResult.None;
+                // Another program replaced the file. Saving an unmodified document raises no event to compare
+                // with; Grasshopper's own overwrite warning covers that case in Save.
+                if (_written != null && saved != _written) return FollowUpResult.Skipped;
                 // Edits made after the save belong to the user's next save, which updates wires too.
                 if (_host.IsModified || _atLastEdit == saved) return FollowUpResult.Skipped;
                 if (!_host.UpdateWires()) return FollowUpResult.Unchanged;
                 // Updating raises events, so other code may have edited or saved in the meantime.
                 if (!_host.IsModified || _atLastEdit == saved ||
-                    _host.Stamp(_target) != saved || !SamePath(_target, _host.FilePath))
+                    _host.Stamp(_target) != saved || _target != _host.FilePath)
                     throw new InvalidOperationException("The document or its file changed during the update.");
                 _saving = true;
                 _host.Save();
@@ -71,7 +87,5 @@ namespace HopperWire
                 _target = null;
             }
         }
-
-        private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 }

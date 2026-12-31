@@ -92,6 +92,7 @@ namespace HopperWire
                 _monitorDocument = doc;
                 _followUp = new SaveFollowUp(new SaveHost(this, doc));
                 doc.UndoStateChanged += OnUndoStateChanged;
+                doc.ModifiedChanged += OnModifiedChanged;
                 _loaded = false;
             }
             else if (settingsChanged)
@@ -152,13 +153,22 @@ namespace HopperWire
         private void Release()
         {
             Rhino.RhinoApp.Idle -= OnIdle;
-            if (_monitorDocument != null) _monitorDocument.UndoStateChanged -= OnUndoStateChanged;
+            if (_monitorDocument != null)
+            {
+                _monitorDocument.UndoStateChanged -= OnUndoStateChanged;
+                _monitorDocument.ModifiedChanged -= OnModifiedChanged;
+            }
             _monitor = null;
             _monitorDocument = null;
             _followUp = null;
         }
 
         private void OnUndoStateChanged(object sender, GH_DocUndoEventArgs e) => _followUp?.ObserveEdit();
+
+        private void OnModifiedChanged(object sender, GH_DocModifiedEventArgs e)
+        {
+            if (!e.Modified) _followUp?.ObserveClean();
+        }
 
         private void OnIdle(object sender, EventArgs e)
         {

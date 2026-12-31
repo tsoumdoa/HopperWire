@@ -19,7 +19,17 @@ internal static class SaveFollowUpChecks
         public string Disk;
 
         public FakeDocument() => FollowUp = new SaveFollowUp(this);
-        public bool IsModified { get; set; }
+        private bool _modified;
+        public bool IsModified
+        {
+            get => _modified;
+            set
+            {
+                bool changed = _modified != value;
+                _modified = value;
+                if (changed && !value) FollowUp.ObserveClean();
+            }
+        }
         public string Content => _layout + "/" + _wires;
         public bool Clean => !IsModified && Disk == Content;
         public string FilePath => Path;
@@ -132,6 +142,22 @@ internal static class SaveFollowUpChecks
         doc.WriteTo("c.gh");
         doc.Path = "c.gh";
         check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Writes == 1 && doc.Clean, "An automated Save As is followed up");
+
+        doc = new FakeDocument();
+        doc.Move();
+        doc.Save();
+        doc.Touch("a.gh");
+        check(doc.FollowUp.Run() == FollowUpResult.Skipped && doc.Writes == 1 && doc.Passes == 0 && !doc.IsModified,
+            "A file replaced by another program after the save is left alone");
+        doc.Move();
+        doc.Save();
+        check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Clean, "The next save is followed up again");
+
+        // On a case-sensitive disk these are two files.
+        doc = new FakeDocument();
+        doc.Format();
+        doc.WriteTo("A.gh");
+        check(doc.FollowUp.Run() == FollowUpResult.None && doc.Passes == 0, "A path that differs only in case is another file");
 
         doc = new FakeDocument();
         for (int i = 0; i < 3; i++) { doc.Move(); doc.Save(); }
