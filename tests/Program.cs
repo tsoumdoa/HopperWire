@@ -119,7 +119,7 @@ Check(!metadata.Apply(metadataId, GH_ParamWireDisplay.@default, GH_ParamWireDisp
 Check(metadata.Revision != revision, "Acquiring an already-Default input still requires persisting metadata");
 revision = metadata.Revision;
 metadata.Apply(metadataId, GH_ParamWireDisplay.@default, GH_ParamWireDisplay.@default, _ => { });
-Check(metadata.Revision == revision, "An unchanged pass does not request another save");
+Check(metadata.Revision == revision, "An unchanged pass does not mark the document as modified");
 metadata.Remove(metadataId);
 Check(metadata.Revision != revision, "Pruning a deleted input requires persisting metadata");
 
@@ -160,4 +160,6 @@ Check(recovered.ManagedTargets.Count == 1 && recovered.ManagedTargets.Contains(s
 
 WireGeometryChecks.Run(Check);
 WireVisibilityChecks.Run(Check);
-Console.WriteLine($"Passed {assertions} wire geometry, layout and display-state assertions.");
+WireUndoChecks.Run(Check);
+SaveFollowUpChecks.Run(Check);
+Console.WriteLine($"Passed {assertions} wire geometry, layout, display-state, undo and save assertions.");

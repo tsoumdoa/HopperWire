@@ -4,8 +4,6 @@ using System.Drawing;
 using System.Text;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
-using Grasshopper.Kernel.Undo;
-using Grasshopper.Kernel.Undo.Actions;
 
 namespace HopperWire
 {
@@ -25,45 +23,45 @@ namespace HopperWire
 
     internal sealed class WireMonitor
     {
-        private GH_Document _document;
+        private readonly GH_Document _document;
         private double _faintThreshold;
         private double _hiddenThreshold;
         private float _spatialGridSize;
         private bool _debug;
-        private bool _skipUndo;
         private readonly WireDisplayState _displayState;
+        private WireUndoBatch _undo;
         private readonly StringBuilder _debugLog = new StringBuilder();
-        private long _stateRevisionBeforeProcessing;
 
-        public bool HasStateChanges => _displayState.Revision != _stateRevisionBeforeProcessing;
         public string DebugLog => _debugLog.ToString();
+        public bool HasRun { get; private set; }
         public int WireCount { get; private set; }
         public int ModifiedCount { get; private set; }
 
         public WireMonitor(GH_Document document, double faintThreshold, double hiddenThreshold,
-            float spatialGridSize, bool debug, bool skipUndo, WireDisplayState displayState)
+            float spatialGridSize, bool debug, WireDisplayState displayState)
         {
             _document = document;
             _displayState = displayState;
-            UpdateSettings(faintThreshold, hiddenThreshold, spatialGridSize, debug, skipUndo);
+            UpdateSettings(faintThreshold, hiddenThreshold, spatialGridSize, debug);
         }
 
         public void UpdateSettings(double faintThreshold, double hiddenThreshold,
-            float spatialGridSize, bool debug, bool skipUndo)
+            float spatialGridSize, bool debug)
         {
             _faintThreshold = faintThreshold;
             _hiddenThreshold = hiddenThreshold;
             _spatialGridSize = spatialGridSize;
             _debug = debug;
-            _skipUndo = skipUndo;
             _debugLog.Clear();
         }
 
-        public void ProcessAllWires()
+        public void ProcessAllWires(bool recordUndo)
         {
-            if (_document == null) return;
-            _stateRevisionBeforeProcessing = _displayState.Revision;
+            long revision = _displayState.Revision;
+            // Recording clears redo. Undo or redo can itself replay a Refresh, so keep any remaining redo steps.
+            _undo = recordUndo && _document.UndoServer.RedoCount == 0 ? new WireUndoBatch() : null;
             _debugLog.Clear();
+            HasRun = true;
             WireCount = 0;
             ModifiedCount = 0;
             if (_debug)
@@ -100,32 +98,34 @@ namespace HopperWire
             }
             WireCount = wires.Count;
 
-            // Grasshopper has one display per input; aggregate all incoming paths first.
-            foreach (var target in targets.Values)
+            try
             {
-                ApplyTargetMode(target.Target, ToDisplay(target.Decision.Mode));
-                if (_debug)
-                    _debugLog.AppendLine($"Input {target.Target.NickName}: final {target.Decision.Mode}");
-            }
+                // Grasshopper has one display per input; aggregate all incoming paths first.
+                foreach (var target in targets.Values)
+                {
+                    ApplyTargetMode(target.Target, ToDisplay(target.Decision.Mode));
+                    if (_debug)
+                        _debugLog.AppendLine($"Input {target.Target.NickName}: final {target.Decision.Mode}");
+                }
 
-            // ManagedTargets is a snapshot: cleanup can remove deleted entries as it iterates.
-            foreach (var id in _displayState.ManagedTargets)
-            {
-                if (targets.ContainsKey(id)) continue;
-                var param = _document.FindParameter(id);
-                if (param == null) _displayState.Remove(id);
-                else if (param.SourceCount == 0) ApplyTargetMode(param, GH_ParamWireDisplay.@default);
+                // ManagedTargets is a snapshot: cleanup can remove deleted entries as it iterates.
+                foreach (var id in _displayState.ManagedTargets)
+                {
+                    if (targets.ContainsKey(id)) continue;
+                    var param = _document.FindParameter(id);
+                    if (param == null) _displayState.Remove(id);
+                    else if (param.SourceCount == 0) ApplyTargetMode(param, GH_ParamWireDisplay.@default);
+                }
             }
-            if (ModifiedCount > 0 || HasStateChanges) _document.IsModified = true;
+            finally
+            {
+                // Keep applied changes undoable and marked unsaved even if a later input fails.
+                _undo?.Push(_document.UndoServer.PushUndoRecord);
+                if (ModifiedCount > 0 || _displayState.Revision != revision) _document.IsModified = true;
+            }
             if (_debug)
                 _debugLog.AppendLine($"Processed {WireCount} connections; {crossingTargets.Count} crossing targets; " +
                     $"{layoutReasons.Count} layout targets; modified {ModifiedCount} input displays");
-        }
-
-        public void Dispose()
-        {
-            // Wire styles are document data and survive removal of the component.
-            _document = null;
         }
 
         private void LogDecision(WireInfo wire, WireDecision decision, bool crossing, string layoutReason,
@@ -244,13 +244,7 @@ namespace HopperWire
 
         private void SetWireDisplay(IGH_Param param, GH_ParamWireDisplay newMode)
         {
-            if (param == null || _document == null) return;
-            if (!_skipUndo)
-            {
-                var record = new GH_UndoRecord("Set Wire Display");
-                record.AddAction(new GH_WireDisplayAction(param));
-                _document.UndoServer.PushUndoRecord(record);
-            }
+            _undo?.Capture(param, newMode);
             param.WireDisplay = newMode;
         }
     }
