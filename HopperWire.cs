@@ -147,12 +147,17 @@ namespace HopperWire
                 _document = doc;
                 _followUp = new SaveFollowUp(new SaveHost(this, doc));
                 doc.ModifiedChanged += OnModifiedChanged;
+                doc.UndoStateChanged += OnUndoStateChanged;
             }
         }
 
         private void Unsubscribe()
         {
-            if (_document != null) _document.ModifiedChanged -= OnModifiedChanged;
+            if (_document != null)
+            {
+                _document.ModifiedChanged -= OnModifiedChanged;
+                _document.UndoStateChanged -= OnUndoStateChanged;
+            }
             Rhino.RhinoApp.Idle -= OnIdle;
             _document = null;
             _followUp = null;
@@ -168,6 +173,8 @@ namespace HopperWire
             if (_followUp.Pending) Rhino.RhinoApp.Idle += OnIdle;
         }
 
+        private void OnUndoStateChanged(object sender, GH_DocUndoEventArgs e) => _followUp?.ObserveUndoChange();
+
         private void OnIdle(object sender, EventArgs e)
         {
             Rhino.RhinoApp.Idle -= OnIdle;
@@ -176,6 +183,7 @@ namespace HopperWire
             try
             {
                 if (_followUp.Run() != FollowUpResult.Deferred) return;
+                _processError = null;
                 _deferred = "Wire layout not checked: the document changed or was no longer active after saving. Use Refresh to update.";
                 ScheduleOutputs(doc);
             }

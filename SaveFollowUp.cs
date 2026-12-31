@@ -21,7 +21,7 @@ namespace HopperWire
     {
         private readonly ISaveHost _host;
         private (string Path, long WriteTicks, long Length)? _lastSavedFile;
-        private bool _saving;
+        private bool _saving, _editedSinceSave;
 
         public bool Pending { get; private set; }
 
@@ -38,17 +38,24 @@ namespace HopperWire
             var stamp = _host.FileStamp;
             if (stamp == null || stamp == _lastSavedFile) return;
             _lastSavedFile = stamp;
+            _editedSinceSave = false;
             Pending = true;
         }
+
+        // Undo, redo and HopperFormat change layout without setting the modified flag.
+        public void ObserveUndoChange() => _editedSinceSave = true;
 
         public FollowUpResult Run()
         {
             if (!Pending || _saving) return FollowUpResult.None;
             Pending = false;
             // Never write newer edits, another tab's document, or over a file that changed since the save.
-            if (_host.IsModified || !_host.IsActive || _host.FileStamp != _lastSavedFile)
+            if (_editedSinceSave || _host.IsModified || !CanSave())
                 return FollowUpResult.Deferred;
             if (!_host.UpdateWires()) return FollowUpResult.Unchanged;
+            // Updating raises events, and the save service writes whichever document is active now.
+            if (!_host.IsModified || !CanSave())
+                throw new InvalidOperationException("The active document or its file changed during the update.");
             _saving = true;
             try
             {
@@ -58,5 +65,7 @@ namespace HopperWire
             }
             finally { _saving = false; }
         }
+
+        private bool CanSave() => _host.IsActive && _host.FileStamp == _lastSavedFile;
     }
 }

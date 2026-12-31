@@ -17,6 +17,7 @@ internal static class SaveFollowUpChecks
         public int Writes, Passes, WiresFor;
         public bool SaveFails, StyleFlaps;
         public long DiskTicks = 1;
+        public Action DuringUpdate;
 
         public FakeDocument() { FollowUp = new SaveFollowUp(this); }
 
@@ -38,7 +39,11 @@ internal static class SaveFollowUpChecks
 
         public void Move() { _layout++; IsModified = true; }
         // HopperFormat and native undo/redo change layout without marking the document modified.
-        public void MoveWithoutDirtyFlag() => _layout++;
+        public void MoveWithoutDirtyFlag()
+        {
+            _layout++;
+            FollowUp.ObserveUndoChange();
+        }
 
         public bool UpdateWires()
         {
@@ -46,6 +51,7 @@ internal static class SaveFollowUpChecks
             if (WiresFor == _layout && !StyleFlaps) return false;
             WiresFor = _layout;
             IsModified = true;
+            DuringUpdate?.Invoke();
             return true;
         }
 
@@ -121,6 +127,31 @@ internal static class SaveFollowUpChecks
         string saved = doc.Disk;
         check(doc.FollowUp.Run() == FollowUpResult.Deferred && doc.Writes == 1 && doc.Disk == saved && doc.IsModified,
             "Edits made after the save are not written for the user");
+
+        doc = new FakeDocument();
+        doc.Move();
+        doc.Save();
+        doc.MoveWithoutDirtyFlag();
+        check(doc.FollowUp.Run() == FollowUpResult.Deferred && doc.Writes == 1 && doc.Passes == 0,
+            "Formatting or undoing after the save is not written either");
+        doc.Move();
+        doc.Save();
+        check(doc.FollowUp.Run() == FollowUpResult.Saved, "The next save includes those edits and is followed up");
+
+        // Callbacks raised by the update itself can switch tabs, save, or replace the file.
+        foreach (var (interfere, writes) in new (Action<FakeDocument>, int)[] {
+            (d => d.IsActive = false, 1), (d => d.DiskTicks++, 1), (d => d.Path = "b.gh", 1), (d => d.Save(), 2) })
+        {
+            doc = new FakeDocument();
+            doc.Move();
+            doc.Save();
+            var current = doc;
+            doc.DuringUpdate = () => interfere(current);
+            bool refused = false;
+            try { doc.FollowUp.Run(); }
+            catch (InvalidOperationException) { refused = true; }
+            check(refused && doc.Writes == writes, "A change of target during the update stops the follow-up write");
+        }
 
         doc = new FakeDocument();
         doc.Move();
