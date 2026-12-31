@@ -40,6 +40,9 @@ namespace HopperWire
             p.AddTextParameter("Log", "Log", "Debug log", GH_ParamAccess.item);
         }
 
+        // A save callback may have added a message after the last expiry; do not carry it into this solve.
+        protected override void BeforeSolveInstance() => ClearRuntimeMessages();
+
         protected override void SolveInstance(IGH_DataAccess da)
         {
             double faint = DefaultFaint, hidden = DefaultHidden, grid = DefaultGrid;
@@ -180,9 +183,10 @@ namespace HopperWire
             if (doc == null || !_autoUpdate || doc != OnPingDocument()) return;
             try
             {
-                if (_followUp.Run() != FollowUpResult.Deferred) return;
+                // Run even while locked so the save is not left pending, but stay silent.
+                if (_followUp.Run() != FollowUpResult.Deferred || Locked) return;
                 _processError = null;
-                _deferred = "Wire layout not checked: after saving, the document changed or was no longer active, or HopperWire was disabled. Use Refresh to update.";
+                _deferred = "Wire layout not checked: the document changed or was no longer active after saving. Use Refresh to update.";
                 ScheduleOutputs(doc);
             }
             catch (Exception ex) { ReportSaveError(doc, ex); }

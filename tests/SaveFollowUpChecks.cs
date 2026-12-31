@@ -15,7 +15,7 @@ internal static class SaveFollowUpChecks
         public SaveFollowUp FollowUp;
         public string Path = "a.gh";
         public int Writes, Passes, WiresFor;
-        public bool SaveFails, StyleFlaps;
+        public bool SaveFails, StyleFlaps, Queued;
         public long DiskTicks = 1;
         public Action DuringUpdate;
 
@@ -31,7 +31,7 @@ internal static class SaveFollowUpChecks
             {
                 if (_modified == value) return;
                 _modified = value;
-                if (!value) FollowUp.ObserveClean();
+                if (!value) Queued = FollowUp.ObserveClean();
             }
         }
         public string Content => _layout + "/" + WiresFor;
@@ -78,11 +78,11 @@ internal static class SaveFollowUpChecks
         var doc = new FakeDocument();
         doc.Move();
         check(doc.AutomatedSave(), "An automated save sees no wire changes inside its own save");
-        check(doc.Writes == 1 && doc.Passes == 0 && doc.FollowUp.Pending, "The update waits for the save to return");
+        check(doc.Writes == 1 && doc.Passes == 0 && doc.Queued, "The update waits for the save to return");
         check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Writes == 2 && doc.Passes == 1,
             "A changed layout causes exactly one follow-up write");
         check(!doc.IsModified && doc.Disk == doc.Content, "The follow-up leaves the file current and the document clean");
-        check(doc.FollowUp.Run() == FollowUpResult.None && doc.Writes == 2, "The follow-up save does not request another");
+        check(!doc.Queued && doc.FollowUp.Run() == FollowUpResult.None && doc.Writes == 2, "The follow-up save does not request another");
 
         doc.IsModified = true;
         doc.Save();
@@ -91,7 +91,7 @@ internal static class SaveFollowUpChecks
 
         doc.IsModified = true;
         doc.IsModified = false;
-        check(!doc.FollowUp.Pending, "Clearing the flag without writing the file is not a save");
+        check(!doc.Queued, "Clearing the flag without writing the file is not a save");
 
         doc.StyleFlaps = true;
         doc.IsModified = true;
@@ -172,7 +172,7 @@ internal static class SaveFollowUpChecks
         doc = new FakeDocument { Path = null };
         doc.IsModified = true;
         doc.IsModified = false;
-        check(!doc.FollowUp.Pending, "A document without a file has nothing to follow up");
+        check(!doc.Queued && !doc.FollowUp.Pending, "A document without a file has nothing to follow up");
 
         doc = new FakeDocument();
         doc.Move();
