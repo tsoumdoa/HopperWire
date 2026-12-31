@@ -204,6 +204,8 @@ namespace HopperWire
                 _doc = doc;
             }
 
+            public object Document => _doc;
+
             public bool IsModified => _doc.IsModified;
 
             public string FilePath => _doc.FilePath;

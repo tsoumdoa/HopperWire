@@ -11,6 +11,7 @@ namespace HopperWire
     // What the follow-up needs from Grasshopper, kept small so the sequence can be checked without Rhino.
     internal interface ISaveHost
     {
+        object Document { get; }
         string FilePath { get; }
         // Null when the file does not exist or cannot be read.
         (long WriteTicks, long Length)? Stamp(string path);
@@ -60,7 +61,7 @@ namespace HopperWire
             if (stamp != write.Before) write.Written = stamp;
         }
 
-        // Undo, redo and HopperFormat change the document without marking it as modified.
+        // Some undo and redo actions change the document without marking it as modified.
         public void ObserveEdit()
         {
             foreach (var write in _pending) write.Value.AtLastEdit = _host.Stamp(write.Key);
@@ -69,6 +70,12 @@ namespace HopperWire
         // Looked up late: HopperCode sets the document's path after writing a new file.
         private PendingWrite Current =>
             _host.FilePath != null && _pending.TryGetValue(_host.FilePath, out var write) ? write : null;
+
+        // HopperCode compares its transaction snapshot with the live document. Even a wire-only
+        // edit would abandon the transaction. Older versions publish no marker.
+        private bool InAgentTransaction =>
+            AppDomain.CurrentDomain.GetData("tsoumdoa.hoppercode.active-transaction.v1") is WeakReference active &&
+            ReferenceEquals(active.Target, _host.Document);
 
         public FollowUpResult Run()
         {
@@ -85,11 +92,11 @@ namespace HopperWire
                 if (write.Written != null && saved != write.Written) return FollowUpResult.Skipped;
                 // Edits made after the save belong to the user's next save, which updates wires too.
                 // Dragging and HopperCode moves raise no event at first, so compare the layout as well.
-                if (_host.IsModified || write.AtLastEdit == saved || Moved(write.Layout, _host.Layout)) return FollowUpResult.Skipped;
+                if (InAgentTransaction || _host.IsModified || write.AtLastEdit == saved || Moved(write.Layout, _host.Layout)) return FollowUpResult.Skipped;
                 if (!_host.UpdateWires()) return FollowUpResult.Unchanged;
                 _host.CheckSerializable();
                 // Updating and serializing run other code, which may have edited or saved in the meantime.
-                if (!_host.IsModified || write.AtLastEdit == saved || Moved(write.Layout, _host.Layout) ||
+                if (InAgentTransaction || !_host.IsModified || write.AtLastEdit == saved || Moved(write.Layout, _host.Layout) ||
                     _host.FilePath != path || _host.Stamp(path) != saved)
                     throw new InvalidOperationException("The document or its file changed during the update.");
                 _host.Save();

@@ -35,6 +35,7 @@ internal static class SaveFollowUpChecks
         public string Content => _layout + "/" + _wires;
         public bool Clean => !IsModified && Disk == Content;
         public string FilePath => Path;
+        public object Document => this;
         public (long WriteTicks, long Length)? Stamp(string path) =>
             _files.TryGetValue(path, out long ticks) ? (ticks, 100) : ((long, long)?)null;
 
@@ -141,6 +142,37 @@ internal static class SaveFollowUpChecks
         doc.Path = "b.gh";
         doc.Save();
         check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Writes == 2 && doc.Clean, "Save As follows the new path");
+
+        // A new agent transaction can start after the initial write but before idle.
+        const string key = "tsoumdoa.hoppercode.active-transaction.v1";
+        try
+        {
+            doc = new FakeDocument();
+            doc.Move();
+            doc.Save();
+            AppDomain.CurrentDomain.SetData(key, new WeakReference(doc));
+            check(doc.FollowUp.Run() == FollowUpResult.Skipped && doc.Passes == 0 && doc.Writes == 1 && doc.Clean,
+                "The idle save must not change or end an agent transaction");
+            var other = new FakeDocument();
+            other.Move();
+            other.Save();
+            check(other.FollowUp.Run() == FollowUpResult.Saved && other.Clean, "A transaction in another tab does not interfere");
+            AppDomain.CurrentDomain.SetData(key, null);
+            doc.Save();
+            check(doc.FollowUp.Run() == FollowUpResult.Saved && doc.Clean, "A later save catches up after the transaction");
+            doc.Move();
+            doc.Save();
+            doc.DuringTrial = () => AppDomain.CurrentDomain.SetData(key, new WeakReference(doc));
+            check(Refused(doc) && doc.Writes == 4 && doc.IsModified, "A transaction started during serialization blocks the write");
+        }
+        finally { AppDomain.CurrentDomain.SetData(key, null); }
+
+        doc = new FakeDocument();
+        doc.Move();
+        doc.Save();
+        doc.FollowUp.ObserveEdit();
+        check(doc.FollowUp.Run() == FollowUpResult.Skipped && doc.Passes == 0 && doc.Writes == 1,
+            "Undo before idle cancels the follow-up even if it did not move any objects or mark the document dirty");
 
         // HopperCode's saveAs writes the new file before setting the document's path.
         doc = new FakeDocument();

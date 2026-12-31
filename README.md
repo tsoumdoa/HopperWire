@@ -60,7 +60,7 @@ Known limits:
 
 - If you save and close straight away, or choose Save when closing, the file keeps its previous wire displays. They update the next time you save it.
 - Saving a document that is already unmodified gives HopperWire no signal to identify the saved file by. If another program replaces the file before Rhino is idle, the second save can overwrite it. Grasshopper's own overwrite warning usually catches this, but it can be turned off and ignores changes within 10 ms.
-- A script or agent that saves with Auto Update on may see the document change just after its save, and HopperCode may end a transaction started in that moment. Turn Auto Update off and toggle Refresh before saving to get exactly one write.
+- If a HopperCode transaction is active on this document at idle, HopperWire skips the update until the next save. With older HopperCode versions that do not signal active transactions, wait for idle before starting another transaction or a wire update may end it. Turn Auto Update off and toggle Refresh before saving to get exactly one write.
 
 ## Build
 
