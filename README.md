@@ -59,7 +59,7 @@ Moving objects and opening a definition never update wires, so opening never mar
 Known limits:
 
 - If you save and close straight away, or choose Save when closing, the file keeps its previous wire displays. They update the next time you save it.
-- Saving a clean document raises no change event. Before a second write, HopperWire then compares the original saved archive with the file on disk. If it cannot verify the match, the wire changes stay unsaved and the component reports an error. Avoid concurrent writes. The check and Grasshopper’s save are separate operations.
+- Saving a clean document raises no change event. Before a second write, HopperWire then compares the original saved archive with the file on disk. If it cannot verify the match, the wire changes stay unsaved and the component reports an error. Avoid concurrent writes. The check and Grasshopper's save are separate operations.
 - If a HopperCode transaction is active on this document at idle, HopperWire skips the update until the next save. With older HopperCode versions that do not signal active transactions, wait for idle before starting another transaction or a wire update may end it. Turn Auto Update off and toggle Refresh before saving to get exactly one write.
 
 ## Build

@@ -35,14 +35,21 @@ namespace HopperWire
                 _after = after;
             }
 
+            private static void ApplyDisplay(GH_Document doc, IGH_DocumentObject obj, GH_ParamWireDisplay display)
+            {
+                if (!(obj is IGH_Param param) || param.WireDisplay == display) return;
+                param.WireDisplay = display;
+                doc?.Modified();
+            }
+
             protected override void Object_Undo(GH_Document doc, IGH_DocumentObject obj)
             {
-                if (obj is IGH_Param param) param.WireDisplay = _before;
+                ApplyDisplay(doc, obj, _before);
             }
 
             protected override void Object_Redo(GH_Document doc, IGH_DocumentObject obj)
             {
-                if (obj is IGH_Param param) param.WireDisplay = _after;
+                ApplyDisplay(doc, obj, _after);
             }
         }
     }
