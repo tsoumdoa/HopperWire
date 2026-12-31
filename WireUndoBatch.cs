@@ -1,7 +1,6 @@
 using System;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Undo;
-using Grasshopper.Kernel.Undo.Actions;
 
 namespace HopperWire
 {
@@ -10,11 +9,11 @@ namespace HopperWire
     {
         private GH_UndoRecord _record;
 
-        // Call before changing the display: the action captures the current value.
-        public void Capture(IGH_Param param)
+        // Call before changing the display.
+        public void Capture(IGH_Param param, GH_ParamWireDisplay after)
         {
             if (_record == null) _record = new GH_UndoRecord("Set Wire Display");
-            _record.AddAction(new GH_WireDisplayAction(param));
+            _record.AddAction(new SetDisplayAction(param, after));
         }
 
         public void Push(Action<GH_UndoRecord> push)
@@ -22,6 +21,29 @@ namespace HopperWire
             var record = _record;
             _record = null;
             if (record != null) push(record);
+        }
+
+        // Grasshopper's GH_WireDisplayAction swaps with the current display. Redoing a Refresh toggle
+        // updates wires before this action is redone, and a swap would then lose the original value.
+        private sealed class SetDisplayAction : GH_ObjectUndoAction
+        {
+            private readonly GH_ParamWireDisplay _before, _after;
+
+            public SetDisplayAction(IGH_Param param, GH_ParamWireDisplay after) : base(param.InstanceGuid)
+            {
+                _before = param.WireDisplay;
+                _after = after;
+            }
+
+            protected override void Object_Undo(GH_Document doc, IGH_DocumentObject obj)
+            {
+                if (obj is IGH_Param param) param.WireDisplay = _before;
+            }
+
+            protected override void Object_Redo(GH_Document doc, IGH_DocumentObject obj)
+            {
+                if (obj is IGH_Param param) param.WireDisplay = _after;
+            }
         }
     }
 }

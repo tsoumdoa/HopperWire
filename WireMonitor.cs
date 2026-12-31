@@ -244,7 +244,7 @@ namespace HopperWire
 
         private void SetWireDisplay(IGH_Param param, GH_ParamWireDisplay newMode)
         {
-            _undo?.Capture(param);
+            _undo?.Capture(param, newMode);
             param.WireDisplay = newMode;
         }
     }
