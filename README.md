@@ -15,7 +15,7 @@ Place **Hopper Wire** from **Params > Util** on a Grasshopper canvas. Its inputs
 | Refresh | false | Update for the current layout on a false-to-true transition |
 | Debug | false | Include processing details in the Log output |
 
-Lengths and grid sizes use canvas coordinates. Thresholds must be finite and nonnegative, Hidden must be at least Faint, and Grid must be positive.
+Settings apply to the whole document; if an input receives a list, only the first value is used. Lengths and grid sizes use canvas coordinates. Thresholds must be finite and nonnegative, Hidden must be at least Faint, and Grid must be positive.
 
 ## Display rules
 
@@ -40,7 +40,7 @@ Group, backward, and through-component rules apply only to inputs with one sourc
 
 Crossing and curve measurements are approximate.
 
-Each processing pass applies the display computed from the current layout and thresholds, including returning short, clear connections to Default. Manual display changes last until the next processing pass; HopperWire does not infer or preserve user preferences. Removing the component retains the last applied wire displays. All display changes from one Refresh form a single step in the Grasshopper undo stack. With Auto Update off, so do changes from editing the other inputs. Updates when a definition opens or the component is placed are not recorded. The next pass recomputes displays after undo too.
+Each processing pass applies the display computed from the current layout and thresholds, including returning short, clear connections to Default. Manual display changes last until the next processing pass; HopperWire does not infer or preserve user preferences. Removing the component retains the last applied wire displays. All display changes from one Refresh form a single step in the Grasshopper undo stack. With Auto Update off, so do changes from editing the other inputs. Updates when a definition opens or the component is placed are not recorded. Neither is any update while there are steps left to redo, because recording it would clear them. The next pass recomputes displays after undo too.
 
 HopperWire saves managed input IDs and their last applied displays with the component. Previously managed inputs that become disconnected reset to Default, including after reopening. They remain tracked while they exist so undo cannot leave a disconnected input stuck on an old style. Deleted inputs are dropped from the records. Older files are supported: connected inputs are recomputed on the next pass without a manual reset, and any saved original-setting preferences are ignored.
 
@@ -55,7 +55,7 @@ Wires update when:
 - the definition opens or the component is placed, if Auto Update is on
 - Auto Update is turned on, or a conflict between components has ended and this one next solves with it on
 
-Moving, formatting, undoing, and saving do not update wires. Use Refresh after changing the layout, then save. HopperWire never saves the document or reacts to a save, so one save writes the file once. An update that changes anything marks the document as modified, including when it runs on opening.
+Moving, formatting, undoing layout edits, and saving do not update wires. Use Refresh after changing the layout, then save. HopperWire never saves the document or reacts to a save, so one save writes the file once. An update that changes anything marks the document as modified, including when it runs on opening.
 
 ### Upgrading from 0.7.2 or earlier
 

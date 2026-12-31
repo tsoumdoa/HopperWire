@@ -16,6 +16,7 @@ namespace HopperWire
         private double _lastFaint = DefaultFaint, _lastHidden = DefaultHidden, _lastGrid = DefaultGrid;
         private bool _lastDebug, _lastRefresh, _autoUpdate;
         private string _processError;
+        private const string AutoDescription = "Update when the definition opens or this turns on. Saving never updates; use Refresh after layout changes";
         private const string ControllerConflict = "Multiple unlocked HopperWire components: lock or remove extras to resume wire updates.";
 
         public HopperWire() : base("Hopper Wire", "HopperWire",
@@ -26,7 +27,7 @@ namespace HopperWire
             p.AddNumberParameter("Faint Threshold", "Faint", "Faint above this canvas length; connections at or below it prevent ordinary hiding on their input", GH_ParamAccess.item, DefaultFaint);
             p.AddNumberParameter("Hidden Threshold", "Hidden", "Hide above this canvas length unless the input has a nearby connection; crossing X = 0 or Y = 0 always hides", GH_ParamAccess.item, DefaultHidden);
             p.AddNumberParameter("Spatial Grid Size", "Grid", "Cell size for crossing detection", GH_ParamAccess.item, DefaultGrid);
-            p.AddBooleanParameter("Auto Update", "Auto", "Update when the definition opens or this turns on. Saving never updates; use Refresh after layout changes", GH_ParamAccess.item, true);
+            p.AddBooleanParameter("Auto Update", "Auto", AutoDescription, GH_ParamAccess.item, true);
             p.AddBooleanParameter("Refresh", "Refresh", "Toggle false to true to update wires for the current layout", GH_ParamAccess.item, false);
             p.AddBooleanParameter("Debug", "Debug", "Include detailed processing messages", GH_ParamAccess.item, false);
         }
@@ -39,6 +40,8 @@ namespace HopperWire
 
         protected override void SolveInstance(IGH_DataAccess da)
         {
+            // Settings apply to the whole document, so a list input must not run several passes.
+            if (da.Iteration > 0) return;
             double faint = DefaultFaint, hidden = DefaultHidden, grid = DefaultGrid;
             bool auto = true, refresh = false, debug = false;
             da.GetData(0, ref faint);
@@ -76,7 +79,6 @@ namespace HopperWire
             // Keep tracking managed targets while settings change.
             if (newMonitor)
             {
-                _monitor?.Dispose();
                 if (_monitorDocument != null && _monitorDocument != doc) _displayState.Clear();
                 _monitor = new WireMonitor(doc, faint, hidden, (float)grid, debug, _displayState);
                 _monitorDocument = doc;
@@ -123,12 +125,14 @@ namespace HopperWire
 
         public override bool Read(GH_IReader reader)
         {
-            _monitor?.Dispose();
             _monitor = null;
             _monitorDocument = null;
             _processError = null;
             _displayState.Read(reader);
-            return base.Read(reader);
+            bool read = base.Read(reader);
+            // Files store input descriptions; older ones say Auto Update runs on save.
+            if (Params.Input.Count > 3) Params.Input[3].Description = AutoDescription;
+            return read;
         }
 
         private void Process(bool recordUndo)
@@ -143,7 +147,6 @@ namespace HopperWire
 
         public override void RemovedFromDocument(GH_Document doc)
         {
-            _monitor?.Dispose();
             _monitor = null;
             _monitorDocument = null;
             _processError = null;

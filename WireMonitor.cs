@@ -23,17 +23,15 @@ namespace HopperWire
 
     internal sealed class WireMonitor
     {
-        private GH_Document _document;
+        private readonly GH_Document _document;
         private double _faintThreshold;
         private double _hiddenThreshold;
         private float _spatialGridSize;
         private bool _debug;
         private readonly WireDisplayState _displayState;
-        private readonly WireUndoBatch _undo = new WireUndoBatch();
+        private WireUndoBatch _undo;
         private readonly StringBuilder _debugLog = new StringBuilder();
-        private long _stateRevisionBeforeProcessing;
 
-        public bool HasStateChanges => _displayState.Revision != _stateRevisionBeforeProcessing;
         public string DebugLog => _debugLog.ToString();
         public int WireCount { get; private set; }
         public int ModifiedCount { get; private set; }
@@ -58,8 +56,9 @@ namespace HopperWire
 
         public void ProcessAllWires(bool recordUndo)
         {
-            if (_document == null) return;
-            _stateRevisionBeforeProcessing = _displayState.Revision;
+            long revision = _displayState.Revision;
+            // Recording clears redo. Undo or redo can itself replay a Refresh, so keep any remaining redo steps.
+            _undo = recordUndo && _document.UndoServer.RedoCount == 0 ? new WireUndoBatch() : null;
             _debugLog.Clear();
             WireCount = 0;
             ModifiedCount = 0;
@@ -119,18 +118,12 @@ namespace HopperWire
             finally
             {
                 // Keep applied changes undoable and marked unsaved even if a later input fails.
-                _undo.Push(record => { if (recordUndo) _document.UndoServer.PushUndoRecord(record); });
-                if (ModifiedCount > 0 || HasStateChanges) _document.IsModified = true;
+                _undo?.Push(_document.UndoServer.PushUndoRecord);
+                if (ModifiedCount > 0 || _displayState.Revision != revision) _document.IsModified = true;
             }
             if (_debug)
                 _debugLog.AppendLine($"Processed {WireCount} connections; {crossingTargets.Count} crossing targets; " +
                     $"{layoutReasons.Count} layout targets; modified {ModifiedCount} input displays");
-        }
-
-        public void Dispose()
-        {
-            // Wire styles are document data and survive removal of the component.
-            _document = null;
         }
 
         private void LogDecision(WireInfo wire, WireDecision decision, bool crossing, string layoutReason,
@@ -249,8 +242,7 @@ namespace HopperWire
 
         private void SetWireDisplay(IGH_Param param, GH_ParamWireDisplay newMode)
         {
-            if (param == null || _document == null) return;
-            _undo.Capture(param);
+            _undo?.Capture(param);
             param.WireDisplay = newMode;
         }
     }

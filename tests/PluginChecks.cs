@@ -15,7 +15,8 @@ internal static class PluginChecks
     // One user save is one write because the plugin neither saves nor reacts to a save. GH_Document
     // cannot load outside Rhino, so check that the built plugin never references those members.
     private static readonly string[] SaveMembers = {
-        "Save", "SaveAs", "SaveQuiet", "SaveBackup", "SaveDocument", "SaveDocumentAs", "AutoSave", "WriteToFile",
+        "Save", "SaveAs", "SaveQuiet", "SaveBackup", "SaveDocument", "SaveDocumentAs",
+        "ScriptAccess_SaveDocument", "ScriptAccess_SaveDocumentAs", "AutoSave", "WriteToFile",
         "add_ModifiedChanged", "add_FilePathChanged"
     };
 
