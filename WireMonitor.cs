@@ -28,7 +28,6 @@ namespace HopperWire
         private double _hiddenThreshold;
         private float _spatialGridSize;
         private bool _debug;
-        private bool _skipUndo;
         private readonly WireDisplayState _displayState;
         private readonly WireUndoBatch _undo = new WireUndoBatch();
         private readonly StringBuilder _debugLog = new StringBuilder();
@@ -40,25 +39,24 @@ namespace HopperWire
         public int ModifiedCount { get; private set; }
 
         public WireMonitor(GH_Document document, double faintThreshold, double hiddenThreshold,
-            float spatialGridSize, bool debug, bool skipUndo, WireDisplayState displayState)
+            float spatialGridSize, bool debug, WireDisplayState displayState)
         {
             _document = document;
             _displayState = displayState;
-            UpdateSettings(faintThreshold, hiddenThreshold, spatialGridSize, debug, skipUndo);
+            UpdateSettings(faintThreshold, hiddenThreshold, spatialGridSize, debug);
         }
 
         public void UpdateSettings(double faintThreshold, double hiddenThreshold,
-            float spatialGridSize, bool debug, bool skipUndo)
+            float spatialGridSize, bool debug)
         {
             _faintThreshold = faintThreshold;
             _hiddenThreshold = hiddenThreshold;
             _spatialGridSize = spatialGridSize;
             _debug = debug;
-            _skipUndo = skipUndo;
             _debugLog.Clear();
         }
 
-        public void ProcessAllWires()
+        public void ProcessAllWires(bool recordUndo)
         {
             if (_document == null) return;
             _stateRevisionBeforeProcessing = _displayState.Revision;
@@ -121,7 +119,7 @@ namespace HopperWire
             finally
             {
                 // Keep applied changes undoable and marked unsaved even if a later input fails.
-                _undo.Push(_document.UndoServer.PushUndoRecord);
+                _undo.Push(record => { if (recordUndo) _document.UndoServer.PushUndoRecord(record); });
                 if (ModifiedCount > 0 || HasStateChanges) _document.IsModified = true;
             }
             if (_debug)
@@ -252,7 +250,7 @@ namespace HopperWire
         private void SetWireDisplay(IGH_Param param, GH_ParamWireDisplay newMode)
         {
             if (param == null || _document == null) return;
-            if (!_skipUndo) _undo.Capture(param);
+            _undo.Capture(param);
             param.WireDisplay = newMode;
         }
     }

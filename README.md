@@ -11,8 +11,8 @@ Place **Hopper Wire** from **Params > Util** on a Grasshopper canvas. Its inputs
 | Faint Threshold | 800 | Longer wires become faint; connections at or below this length protect their input from ordinary hiding |
 | Hidden Threshold | 1500 | Longer wires become hidden unless their input has a nearby connection |
 | Spatial Grid Size | 200 | Cell size used to find crossing candidates |
-| Auto Update | true | Recheck layout when the Grasshopper document is saved |
-| Refresh | false | Recheck on a false-to-true transition |
+| Auto Update | true | Update when the definition opens or this turns on; saving never updates |
+| Refresh | false | Update for the current layout on a false-to-true transition |
 | Debug | false | Include processing details in the Log output |
 
 Lengths and grid sizes use canvas coordinates. Thresholds must be finite and nonnegative, Hidden must be at least Faint, and Grid must be positive.
@@ -40,19 +40,30 @@ Group, backward, and through-component rules apply only to inputs with one sourc
 
 Crossing and curve measurements are approximate.
 
-Each processing pass applies the display computed from the current layout and thresholds, including returning short, clear connections to Default. Manual display changes last until the next processing pass; HopperWire does not infer or preserve user preferences. Removing the component retains the last applied wire displays. With Auto Update off, all display changes from one pass form a single step in the Grasshopper undo stack; changes with Auto Update on do not add undo records. The next pass recomputes displays after undo too.
+Each processing pass applies the display computed from the current layout and thresholds, including returning short, clear connections to Default. Manual display changes last until the next processing pass; HopperWire does not infer or preserve user preferences. Removing the component retains the last applied wire displays. All display changes from one Refresh form a single step in the Grasshopper undo stack. With Auto Update off, so do changes from editing the other inputs. Updates when a definition opens or the component is placed are not recorded. The next pass recomputes displays after undo too.
 
 HopperWire saves managed input IDs and their last applied displays with the component. Previously managed inputs that become disconnected reset to Default, including after reopening. They remain tracked while they exist so undo cannot leave a disconnected input stuck on an old style. Deleted inputs are dropped from the records. Older files are supported: connected inputs are recomputed on the next pass without a manual reset, and any saved original-setting preferences are ignored.
 
-Use one unlocked HopperWire component per document. If several are unlocked, updates pause with a warning until the extras are locked or removed. This prevents components with different thresholds from overwriting each other's results. After resolving a conflict, use Refresh if Auto Update is off.
+Use one unlocked HopperWire component per document. If several are unlocked, updates pause with a warning until the extras are locked or removed. This prevents components with different thresholds from overwriting each other's results. After resolving a conflict, use Refresh.
 
-Moving objects never triggers processing. Auto Update checks the layout once Rhino is idle after a save. If that check changes wire displays or managed-input records, HopperWire saves the document once more to persist them, so one save causes at most two file writes. When the check starts, HopperWire changes and writes nothing if the document has been marked as modified or its undo history has changed since the save, if another tab is active, or if the file has changed on disk. Its Status then asks for a Refresh. A disabled component ignores saves.
+### When wires update
 
-Use Refresh for an immediate update without saving. It is also needed when a layout change does not mark the document as modified, because Grasshopper then reports no save. Native undo and redo work this way, as does HopperFormat 0.1.5. For scripted or agent workflows, set Auto Update to false and toggle Refresh before saving: each save then writes the file once.
+Wires update when:
+
+- Refresh goes from false to true
+- a threshold, the grid size, or Debug changes
+- the definition opens or the component is placed, if Auto Update is on
+- Auto Update is turned on, or a conflict between components has ended and this one next solves with it on
+
+Moving, formatting, undoing, and saving do not update wires. Use Refresh after changing the layout, then save. HopperWire never saves the document or reacts to a save, so one save writes the file once. An update that changes anything marks the document as modified, including when it runs on opening.
+
+### Upgrading from 0.7.2 or earlier
+
+Auto Update used to check the layout after each save and then save again. It no longer does either. Existing definitions still load, and the input keeps its place, wires, and value. If you relied on saving to update wires, toggle Refresh before you save. Scripts and agents should do the same, then set Refresh back to false. With Auto Update off, opening a definition now never updates wires, even if it has custom thresholds or Refresh was saved as true.
 
 ## Build
 
-Run `pwsh -File scripts/Check.ps1` to build the Release solution and run the wire geometry, layout, display-state, and save checks. The checks use .NET 8 and run without launching Rhino.
+Run `pwsh -File scripts/Check.ps1` to build the Release solution and run the wire geometry, layout, display-state, and plugin checks. The checks use .NET 8 and run without launching Rhino.
 
 The plugin targets `net48`, `net7.0`, and `net7.0-windows` and produces a `.gha` for each framework. The project references the Grasshopper 8 NuGet package, so test the resulting plugin in the matching Rhino/Grasshopper environment before distributing it.
 

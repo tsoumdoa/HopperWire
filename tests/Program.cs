@@ -160,5 +160,5 @@ Check(recovered.ManagedTargets.Count == 1 && recovered.ManagedTargets.Contains(s
 
 WireGeometryChecks.Run(Check);
 WireVisibilityChecks.Run(Check);
-SaveFollowUpChecks.Run(Check);
-Console.WriteLine($"Passed {assertions} wire geometry, layout, display-state and save assertions.");
+PluginChecks.Run(Check);
+Console.WriteLine($"Passed {assertions} wire geometry, layout, display-state and plugin assertions.");

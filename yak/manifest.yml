@@ -6,7 +6,7 @@ authors:
 description: >
   HopperWire adjusts Grasshopper wire display based on curve length, coordinate
   axis crossings, connection counts, and canvas layout. Nearby connections stay
-  visible unless they cross an axis. It supports updates on document save,
+  visible unless they cross an axis. It supports updates on opening,
   manual refresh, and configurable thresholds.
 url: https://github.com/tsoumdoa/HopperWire
 icon: icon.png
